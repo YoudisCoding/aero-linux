@@ -1,0 +1,744 @@
+// ============================================================================
+// AERO-OS HD v2.0 — Frutiger Aero 2000s Glass Taskbar + Mint-Style Start Menu
+// WRITTEN 100% IN AERO (.ar) — Compiled by AERO + LLVM to Native x86_64 ELF!
+// - Middle Taskbar shows all open application windows (EWMH _NET_CLIENT_LIST)
+// - Start Menu has bottom-right Power button opening a glossy side flyout menu
+// - BSOD test removed; LibreOffice, Geany, GIMP, Mousepad, Galculator, htop,
+//   AERO BIOS & 5-Step Setup Wizard integrated!
+// ============================================================================
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_str_empty(s: string) -> bool
+extern fn rt_str_contains_ci(hay: string, needle: string) -> bool
+extern fn rt_file_exists(path: string) -> bool
+extern fn rt_write_file(path: string, content: string) -> bool
+extern fn rt_home_path(rel: string) -> string
+extern fn rt_spawn_cmd(cmdline: string)
+extern fn rt_apply_wallpaper_safe(path: string)
+extern fn rt_get_lan_ip() -> string
+extern fn rt_get_ram_str() -> string
+extern fn rt_get_clock_str() -> string
+extern fn rt_scan_wallpapers(dir: string) -> int32
+extern fn rt_get_wallpaper(idx: int32) -> string
+
+extern fn rx11_poll_windows() -> int32
+extern fn rx11_win_sig() -> uint64
+extern fn rx11_win_title(i: int32) -> string
+extern fn rx11_win_icon(i: int32) -> string
+extern fn rx11_win_active(i: int32) -> bool
+extern fn rx11_win_minimized(i: int32) -> bool
+extern fn rx11_win_id(i: int32) -> uint64
+extern fn rx11_win_toggle(xid: uint64)
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_load_css(css: string)
+extern fn agtk_screen_w() -> int32
+extern fn agtk_screen_h() -> int32
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_make_dock(win: uint64, panel_h: int32)
+extern fn agtk_window_make_popup(win: uint64)
+extern fn agtk_window_move(win: uint64, x: int32, y: int32)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_window_hide(win: uint64)
+extern fn agtk_window_present(win: uint64)
+extern fn agtk_window_visible(win: uint64) -> bool
+extern fn agtk_window_opacity(win: uint64, pct: int32)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_box_clear(box_w: uint64)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_scrolled_new() -> uint64
+extern fn agtk_button_new() -> uint64
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_button_set_label(btn: uint64, lbl: string)
+extern fn agtk_button_align_left(btn: uint64)
+extern fn agtk_set_tooltip(w: uint64, tip: string)
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_search_entry_new(placeholder: string) -> uint64
+extern fn agtk_entry_get_text(entry: uint64) -> string
+extern fn agtk_entry_set_text(entry: uint64, txt: string)
+extern fn agtk_grab_focus(w: uint64)
+extern fn agtk_image_load(icon_or_path: string, size: int32) -> uint64
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_remove_class(w: uint64, cls: string)
+extern fn agtk_set_size(w: uint64, width: int32, height: int32)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_hover(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_search_changed(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_activate(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_key_escape(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_focus_out(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_destroy_quit(w: uint64)
+extern fn agtk_timeout_sec(sec: int32, cb: *void, tag: int64)
+extern fn agtk_timeout_ms(ms: int32, cb: *void, tag: int64)
+extern fn agtk_on_sigusr1(cb: *void)
+
+const PANEL_H: int32   = 48
+const MENU_W: int32    = 650
+const MENU_H: int32    = 510
+const APP_COUNT: int32 = 17
+const CAT_COUNT: int32 = 6
+
+const S_PANEL_WIN: int32  = 0
+const S_MENU_WIN: int32   = 1
+const S_PWR_WIN: int32    = 2
+const S_SEARCH: int32     = 3
+const S_APP_BOX: int32    = 4
+const S_FOOTER: int32     = 5
+const S_NET_BTN: int32    = 6
+const S_KM_BTN: int32     = 7
+const S_RAM_LBL: int32    = 8
+const S_CLK_LBL: int32    = 9
+const S_ACTIVE_CAT: int32 = 10
+const S_WP_COUNT: int32   = 11
+const S_WP_IDX: int32     = 12
+const S_KEYMAP_US: int32  = 13
+const S_FIRST_VIS: int32  = 14
+const S_TASKS_BOX: int32  = 15
+const S_LAST_WSIG: int32  = 16
+const S_MENU_ANIM: int32  = 17
+const S_CAT_BTN_BASE: int32 = 30
+
+// ============================================================================
+// Application Catalog (16 Open-Source & Native AERO Apps — Zero BSOD Test!)
+// ============================================================================
+fn app_name(i: int32) -> string:
+    if i == 0:  return "Mozilla Firefox"
+    if i == 1:  return "Dosya Gezgini"
+    if i == 2:  return "Komut İstemi (Terminal)"
+    if i == 3:  return "AERO Studio IDE"
+    if i == 4:  return "MP3 / Müzik Çalar"
+    if i == 5:  return "LibreOffice Writer"
+    if i == 6:  return "LibreOffice Calc"
+    if i == 7:  return "LibreOffice Impress"
+    if i == 8:  return "Geany Kod Editörü"
+    if i == 9:  return "GIMP Görsel Editörü"
+    if i == 10: return "Mousepad Metin Editörü"
+    if i == 11: return "Galculator Hesap Makinesi"
+    if i == 12: return "htop Sistem Monitörü"
+    if i == 13: return "İndirilenler Klasörü"
+    if i == 14: return "Duvar Kağıdı Değiştir"
+    if i == 15: return "AERO Antivirüs"
+    return "AERO BIOS & Sistem Kurulumu"
+
+fn app_desc(i: int32) -> string:
+    if i == 0:  return "Gerçek web tarayıcısı — HTTPS, YouTube, indirme"
+    if i == 1:  return "Frutiger Aero cam temalı dosya ve klasör gezgini"
+    if i == 2:  return "AERO CLI, Git, GCC/GDB ve Linux Bash kabuğu"
+    if i == 3:  return "Native AERO kodu yaz, derle ve sistem kodunu incele"
+    if i == 4:  return "Audacious müzik ve MP3 ses oynatıcı"
+    if i == 5:  return "Açık kaynak kelime işlemci (DOCX / ODT / PDF)"
+    if i == 6:  return "Açık kaynak elektronik tablo ve grafik (XLSX / ODS)"
+    if i == 7:  return "Açık kaynak sunum ve slayt hazırlayıcı (PPTX / ODP)"
+    if i == 8:  return "Hızlı açık kaynak C/C++/Python/AERO geliştirme IDE'si"
+    if i == 9:  return "Açık kaynak profesyonel fotoğraf ve grafik düzenleyici"
+    if i == 10: return "Hafif ve hızlı açık kaynak not/kod defteri"
+    if i == 11: return "Bilimsel ve programcı hesap makinesi"
+    if i == 12: return "Canlı CPU, RAM ve işlem izleme konsolu"
+    if i == 13: return "Firefox ile indirilen tüm dosyalar"
+    if i == 14: return "Sonraki Frutiger Aero HD duvar kağıdına geç"
+    if i == 15: return "Gerçek zamanlı imza, SHA-256, entropi tarayıcı ve güvenlik denetimi"
+    return "Donanım bilgisi, Boot süresi, şifre ve sihirbaz ayarları"
+
+fn app_cat(i: int32) -> int32:
+    // 0=Tumu, 1=Internet, 2=Ofis, 3=Gelistirme, 4=Multimedya, 5=Sistem
+    if i == 0 || i == 13: return 1
+    if i == 5 || i == 6 || i == 7: return 2
+    if i == 2 || i == 3 || i == 8 || i == 10: return 3
+    if i == 4 || i == 9: return 4
+    return 5
+
+fn app_icon(i: int32) -> string:
+    if i == 0:  return "firefox"
+    if i == 1 || i == 13: return "/usr/share/aero-os/icons/folder.png"
+    if i == 2:  return "/usr/share/aero-os/icons/terminal.png"
+    if i == 3:  return "/usr/share/aero-os/icons/studio.png"
+    if i == 4:  return "/usr/share/aero-os/icons/music.png"
+    if i == 5:  return "libreoffice-writer"
+    if i == 6:  return "libreoffice-calc"
+    if i == 7:  return "libreoffice-impress"
+    if i == 8:  return "geany"
+    if i == 9:  return "gimp"
+    if i == 10: return "org.xfce.mousepad"
+    if i == 11: return "galculator"
+    if i == 12: return "utilities-system-monitor"
+    if i == 14: return "preferences-desktop-wallpaper"
+    if i == 15: return "/usr/share/aero-os/icons/shield.png"
+    return "preferences-system"
+
+fn app_keywords(i: int32) -> string:
+    if i == 0:  return "mozilla firefox web browser internet google youtube"
+    if i == 1:  return "dosya gezgini files explorer klasor pcmanfm"
+    if i == 2:  return "komut istemi terminal bash shell cmd git gcc gdb make cmake"
+    if i == 3:  return "aero studio ide code compiler derleyici"
+    if i == 4:  return "mp3 muzik music audio ses calar audacious"
+    if i == 5:  return "libreoffice writer word belge yazi ofis office"
+    if i == 6:  return "libreoffice calc excel tablo ofis office"
+    if i == 7:  return "libreoffice impress powerpoint sunum slayt ofis office"
+    if i == 8:  return "geany ide editor yazilim gelistirme kod dev"
+    if i == 9:  return "gimp resim fotograf tasarim cizim grafik photoshop"
+    if i == 10: return "mousepad notepad metin not defteri editor"
+    if i == 11: return "galculator hesap makinesi calculator matematik"
+    if i == 12: return "htop gorev yoneticisi cpu ram sistem monitor task"
+    if i == 13: return "indirilenler downloads firefox klasor"
+    if i == 14: return "duvar kagidi wallpaper arka plan frutiger tema"
+    if i == 15: return "aero antivirus security guvenlik virus tarama karantina firewall"
+    return "bios uefi boot kurulum sihirbaz ayarlar donanim sistem"
+
+fn cat_name(c: int32) -> string:
+    if c == 0: return "Tümü"
+    if c == 1: return "İnternet"
+    if c == 2: return "Ofis"
+    if c == 3: return "Geliştirme"
+    if c == 4: return "Multimedya"
+    return "Sistem"
+
+// ============================================================================
+// Wallpaper & App Launcher
+// ============================================================================
+fn apply_wallpaper(path: string):
+    if !rt_file_exists(path):
+        return
+    set conf_path = rt_home_path(".config/pcmanfm/default/desktop-items-0.conf")
+    set body = "[*]\nwallpaper_mode=crop\nwallpaper=" + path + "\nwallpaper_common=1\ndesktop_bg=#0a3b66\ndesktop_fg=#ffffff\ndesktop_shadow=#000000\ndesktop_font=Noto Sans Bold 10\nshow_wm_menu=0\n"
+    rt_write_file(conf_path, body)
+    rt_apply_wallpaper_safe(path)
+
+fn next_wallpaper():
+    set cnt: int32 = rt_get(S_WP_COUNT) as int32
+    if cnt <= 0:
+        return
+    set cur: int32 = rt_get(S_WP_IDX) as int32
+    set nxt: int32 = (cur + 1) % cnt
+    rt_set(S_WP_IDX, nxt as uint64)
+    apply_wallpaper(rt_get_wallpaper(nxt))
+
+fn launch_app(idx: int32):
+    if idx == 0:      rt_spawn_cmd("firefox")
+    else if idx == 1: rt_spawn_cmd("pcmanfm")
+    else if idx == 2: rt_spawn_cmd("xfce4-terminal")
+    else if idx == 3: rt_spawn_cmd("/usr/bin/aero-studio")
+    else if idx == 4: rt_spawn_cmd("audacious")
+    else if idx == 5: rt_spawn_cmd("libreoffice --writer")
+    else if idx == 6: rt_spawn_cmd("libreoffice --calc")
+    else if idx == 7: rt_spawn_cmd("libreoffice --impress")
+    else if idx == 8: rt_spawn_cmd("geany")
+    else if idx == 9: rt_spawn_cmd("gimp")
+    else if idx == 10: rt_spawn_cmd("mousepad")
+    else if idx == 11: rt_spawn_cmd("galculator")
+    else if idx == 12: rt_spawn_cmd("xfce4-terminal -e htop")
+    else if idx == 13: rt_spawn_cmd("pcmanfm ~/Downloads")
+    else if idx == 14: next_wallpaper()
+    else if idx == 15: rt_spawn_cmd("/usr/bin/aero-av")
+    else if idx == 16: rt_spawn_cmd("/usr/bin/aero-bios")
+
+// ============================================================================
+// Active Open Windows Taskbar Strip (Middle Empty Area!)
+// ============================================================================
+fn on_task_btn_click(tag: int64):
+    rx11_win_toggle(tag as uint64)
+
+fn poll_open_windows(tag: int64) -> int32:
+    set cnt: int32 = rx11_poll_windows()
+    set sig: uint64 = rx11_win_sig()
+    if sig == rt_get(S_LAST_WSIG):
+        return 1
+    rt_set(S_LAST_WSIG, sig)
+
+    set tbox = rt_get(S_TASKS_BOX)
+    agtk_box_clear(tbox)
+
+    set i: int32 = 0
+    while i < cnt:
+        set btn = agtk_button_new()
+        agtk_add_class(btn, "task-btn")
+        if rx11_win_active(i):
+            agtk_add_class(btn, "task-active")
+        else if rx11_win_minimized(i):
+            agtk_add_class(btn, "task-min")
+
+        set inner = agtk_box_new(0, 6)
+        agtk_box_pack(inner, agtk_image_load(rx11_win_icon(i), 20), 0, 0, 0)
+        set lbl = agtk_label_new(rx11_win_title(i))
+        agtk_add_class(lbl, "task-lbl")
+        agtk_box_pack(inner, lbl, 0, 0, 0)
+        agtk_container_add(btn, inner)
+        agtk_set_tooltip(btn, rx11_win_title(i))
+        agtk_on_clicked(btn, on_task_btn_click, rx11_win_id(i) as int64)
+        agtk_box_pack(tbox, btn, 0, 0, 0)
+        i = i + 1
+
+    agtk_window_show_all(tbox)
+    return 1
+
+// ============================================================================
+// Start Menu + Side Power Flyout Sub-Panel
+// ============================================================================
+fn hide_all_menus():
+    agtk_window_hide(rt_get(S_PWR_WIN))
+    agtk_window_hide(rt_get(S_MENU_WIN))
+
+fn on_footer_hover(tag: int64):
+    agtk_label_set_text(rt_get(S_FOOTER), app_desc(tag as int32))
+
+fn on_app_click(tag: int64):
+    hide_all_menus()
+    launch_app(tag as int32)
+
+fn on_pin_click(tag: int64):
+    launch_app(tag as int32)
+
+fn refresh_app_list():
+    set app_box = rt_get(S_APP_BOX)
+    agtk_box_clear(app_box)
+    set q = agtk_entry_get_text(rt_get(S_SEARCH))
+    set has_q = !rt_str_empty(q)
+    set active_cat: int32 = rt_get(S_ACTIVE_CAT) as int32
+    set shown: int32 = 0
+    rt_set(S_FIRST_VIS, 999 as uint64)
+
+    set i: int32 = 0
+    while i < APP_COUNT:
+        set match_ok: bool = false
+        if has_q:
+            set hay = app_name(i) + " " + app_desc(i) + " " + app_keywords(i)
+            match_ok = rt_str_contains_ci(hay, q)
+        else:
+            match_ok = (active_cat == 0) || (app_cat(i) == active_cat)
+
+        if match_ok:
+            if shown == 0:
+                rt_set(S_FIRST_VIS, i as uint64)
+            set btn = agtk_button_new()
+            agtk_add_class(btn, "app-row")
+            set row = agtk_box_new(0, 12)
+            agtk_box_pack(row, agtk_image_load(app_icon(i), 30), 0, 0, 0)
+            set tb = agtk_box_new(1, 1)
+            set l1 = agtk_label_new(app_name(i))
+            agtk_label_align_left(l1)
+            agtk_add_class(l1, "app-name")
+            set l2 = agtk_label_new(app_desc(i))
+            agtk_label_align_left(l2)
+            agtk_add_class(l2, "app-desc")
+            agtk_box_pack(tb, l1, 0, 0, 0)
+            agtk_box_pack(tb, l2, 0, 0, 0)
+            agtk_box_pack(row, tb, 1, 1, 0)
+            agtk_container_add(btn, row)
+            agtk_on_clicked(btn, on_app_click, i as int64)
+            agtk_on_hover(btn, on_footer_hover, i as int64)
+            agtk_box_pack(app_box, btn, 0, 0, 0)
+            shown = shown + 1
+        i = i + 1
+
+    if shown == 0:
+        set nf = agtk_label_new("Eşleşen uygulama bulunamadı.")
+        agtk_set_margins(nf, 0, 0, 24, 0)
+        agtk_box_pack(app_box, nf, 0, 0, 0)
+
+    agtk_window_show_all(app_box)
+
+fn select_category(cat: int32):
+    rt_set(S_ACTIVE_CAT, cat as uint64)
+    set c: int32 = 0
+    while c < CAT_COUNT:
+        set cb = rt_get(S_CAT_BTN_BASE + c)
+        if c == cat:
+            agtk_add_class(cb, "active")
+        else:
+            agtk_remove_class(cb, "active")
+        c = c + 1
+    refresh_app_list()
+
+fn on_cat_click(tag: int64):
+    select_category(tag as int32)
+
+fn on_cat_hover(tag: int64):
+    set q = agtk_entry_get_text(rt_get(S_SEARCH))
+    if rt_str_empty(q):
+        select_category(tag as int32)
+
+fn on_search_changed(tag: int64):
+    refresh_app_list()
+
+fn on_search_enter(tag: int64):
+    set first: int32 = rt_get(S_FIRST_VIS) as int32
+    if first < APP_COUNT:
+        hide_all_menus()
+        launch_app(first)
+
+fn on_menu_esc(tag: int64):
+    hide_all_menus()
+
+fn on_menu_focus_out(tag: int64):
+    if agtk_window_visible(rt_get(S_PWR_WIN)):
+        return
+    hide_all_menus()
+
+fn on_pwr_focus_out(tag: int64):
+    agtk_window_hide(rt_get(S_PWR_WIN))
+
+fn on_pwr_toggle(tag: int64):
+    set pw = rt_get(S_PWR_WIN)
+    if agtk_window_visible(pw):
+        agtk_window_hide(pw)
+        return
+    set sh: int32 = agtk_screen_h()
+    set py: int32 = sh - PANEL_H - 196
+    if py < 20:
+        py = 20
+    agtk_window_move(pw, 8 + MENU_W + 6, py)
+    agtk_window_show_all(pw)
+    agtk_window_present(pw)
+
+fn on_pwr_action(tag: int64):
+    hide_all_menus()
+    if tag == 0:      rt_spawn_cmd("/usr/bin/aero-login")
+    else if tag == 1: rt_spawn_cmd("/usr/bin/aero-bsod --restart")
+    else if tag == 2: rt_spawn_cmd("/usr/bin/aero-bsod --shutdown")
+    else if tag == 3: rt_spawn_cmd("/usr/bin/aero-bios")
+    else if tag == 4: rt_spawn_cmd("/usr/bin/aero-wizard")
+
+fn on_menu_fade_tick(tag: int64) -> int32:
+    set step: int32 = rt_get(S_MENU_ANIM) as int32
+    if step >= 100:
+        agtk_window_opacity(rt_get(S_MENU_WIN), 100)
+        return 0
+    step = step + 20
+    if step > 100:
+        step = 100
+    rt_set(S_MENU_ANIM, step as uint64)
+    agtk_window_opacity(rt_get(S_MENU_WIN), step)
+    if step >= 100:
+        return 0
+    return 1
+
+fn toggle_start_menu():
+    set mw = rt_get(S_MENU_WIN)
+    if agtk_window_visible(mw):
+        hide_all_menus()
+        return
+    agtk_window_hide(rt_get(S_PWR_WIN))
+    set sh: int32 = agtk_screen_h()
+    set py: int32 = sh - PANEL_H - MENU_H - 6
+    if py < 10:
+        py = 10
+    agtk_window_move(mw, 8, py)
+    agtk_entry_set_text(rt_get(S_SEARCH), "")
+    select_category(0)
+    rt_set(S_MENU_ANIM, 40 as uint64)
+    agtk_window_opacity(mw, 40)
+    agtk_window_show_all(mw)
+    agtk_window_present(mw)
+    agtk_grab_focus(rt_get(S_SEARCH))
+    agtk_timeout_ms(22, on_menu_fade_tick, 0)
+
+fn on_orb_click(tag: int64):
+    toggle_start_menu()
+
+fn on_sigusr1():
+    toggle_start_menu()
+
+fn on_wp_btn(tag: int64):
+    next_wallpaper()
+
+fn on_net_btn(tag: int64):
+    rt_spawn_cmd("xfce4-terminal -H -e \"sh -c 'ip -br a; echo; ping -c 3 1.1.1.1'\"")
+
+fn on_km_btn(tag: int64):
+    set is_us: int32 = rt_get(S_KEYMAP_US) as int32
+    if is_us == 0:
+        rt_set(S_KEYMAP_US, 1 as uint64)
+        rt_spawn_cmd("setxkbmap us")
+        agtk_button_set_label(rt_get(S_KM_BTN), "US")
+    else:
+        rt_set(S_KEYMAP_US, 0 as uint64)
+        rt_spawn_cmd("setxkbmap tr")
+        agtk_button_set_label(rt_get(S_KM_BTN), "TR")
+
+fn on_status_tick(tag: int64) -> int32:
+    agtk_label_set_text(rt_get(S_CLK_LBL), rt_get_clock_str())
+    agtk_label_set_text(rt_get(S_RAM_LBL), rt_get_ram_str())
+    set ip = rt_get_lan_ip()
+    set nb = rt_get(S_NET_BTN)
+    if !rt_str_empty(ip):
+        agtk_button_set_label(nb, "● " + ip)
+        agtk_add_class(nb, "net-on")
+    else:
+        agtk_button_set_label(nb, "○ Ağ Yok")
+        agtk_remove_class(nb, "net-on")
+    return 1
+
+// ============================================================================
+// Frutiger Aero 2000s Glass CSS Theme
+// ============================================================================
+fn load_frutiger_css():
+    set c1 = "window.panel { background-image: linear-gradient(to bottom, rgba(78,176,242,0.88) 0%, rgba(22,102,168,0.92) 48%, rgba(8,46,88,0.96) 51%, rgba(14,72,126,0.95) 100%); border-top: 1px solid rgba(210,248,255,0.88); color: #ffffff; }\n"
+    set c2 = "button.orb-btn { background-image: linear-gradient(to bottom, #84ff7c 0%, #24c636 48%, #0e8a22 52%, #1da838 100%); border: 1px solid #d8ffe0; border-radius: 20px; padding: 2px 14px 2px 6px; color: #ffffff; font-weight: 700; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }\n"
+    set c3 = "button.orb-btn:hover { background-image: linear-gradient(to bottom, #aaff9e 0%, #36e448 48%, #16a42e 52%, #2cc648 100%); }\n"
+    set c4 = "button.pin-btn { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 3px 5px; }\n"
+    set c5 = "button.pin-btn:hover { background-color: rgba(150,230,255,0.28); border: 1px solid rgba(200,246,255,0.65); }\n"
+    set c6 = "button.task-btn { background-image: linear-gradient(to bottom, rgba(130,210,255,0.34) 0%, rgba(30,104,172,0.48) 50%, rgba(12,56,108,0.62) 52%, rgba(28,112,184,0.44) 100%); border: 1px solid rgba(180,236,255,0.48); border-radius: 7px; padding: 3px 10px; color: #eef9ff; min-width: 112px; }\n"
+    set c7 = "button.task-btn:hover { background-image: linear-gradient(to bottom, rgba(170,232,255,0.52), rgba(44,142,220,0.66)); border-color: #d6f6ff; }\n"
+    set c8 = "button.task-active { background-image: linear-gradient(to bottom, rgba(190,244,255,0.72) 0%, rgba(62,174,248,0.78) 49%, rgba(24,116,204,0.88) 51%, rgba(66,184,255,0.74) 100%); border: 1.5px solid #e6fbff; color: #ffffff; }\n"
+    set c9 = "button.task-min { opacity: 0.68; }\n"
+    set c10 = ".task-lbl { font-size: 12px; font-weight: 700; color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.55); }\n"
+    set c11 = "button.tray-btn { background-image: linear-gradient(to bottom, rgba(98,194,252,0.62), rgba(20,92,158,0.72)); border: 1px solid rgba(190,240,255,0.55); border-radius: 8px; padding: 3px 9px; color: #ffffff; font-size: 12px; font-weight: 600; }\n"
+    set c12 = "button.tray-btn:hover { background-image: linear-gradient(to bottom, rgba(132,216,255,0.78), rgba(34,126,204,0.82)); }\n"
+    set c13 = "button.net-on { background-image: linear-gradient(to bottom, rgba(72,226,108,0.76), rgba(18,140,52,0.84)); border: 1px solid rgba(190,255,204,0.7); }\n"
+    set c14 = ".clock-lbl { font-size: 11px; font-weight: 700; color: #ffffff; padding: 0 6px; } .ram-lbl { font-family: \"DejaVu Sans Mono\", monospace; font-size: 11px; color: #c4ffd8; padding: 0 5px; }\n"
+    set c15 = "window.startmenu { background-image: linear-gradient(165deg, rgba(18,76,132,0.95) 0%, rgba(7,34,64,0.97) 100%); border: 1.5px solid rgba(188,242,255,0.78); border-radius: 14px; color: #ffffff; }\n"
+    set c16 = "window.pwrflyout { background-image: linear-gradient(165deg, rgba(22,88,148,0.97) 0%, rgba(8,36,68,0.98) 100%); border: 1.5px solid rgba(196,244,255,0.85); border-radius: 12px; color: #ffffff; }\n"
+    set c17 = ".menu-header { background-image: linear-gradient(to bottom, rgba(84,188,252,0.48), rgba(16,80,140,0.28)); border-bottom: 1px solid rgba(176,234,255,0.34); padding: 12px 14px; }\n"
+    set c18 = "entry.search-box { background-color: rgba(4,20,38,0.9); color: #ffffff; border: 1.5px solid #5cd0ff; border-radius: 10px; padding: 8px 14px; font-size: 14px; }\n"
+    set c19 = ".rail-col { background-color: rgba(4,20,38,0.52); border-right: 1px solid rgba(168,230,255,0.24); padding: 10px 6px; }\n"
+    set c20 = ".cat-col { background-color: rgba(8,40,72,0.44); border-right: 1px solid rgba(168,230,255,0.24); padding: 8px 6px; }\n"
+    set c21 = "button.cat-btn { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; color: #dff4ff; font-size: 13px; font-weight: 600; }\n"
+    set c22 = "button.cat-btn:hover, button.cat-btn.active { background-image: linear-gradient(to right, rgba(78,198,255,0.5), rgba(34,132,222,0.38)); border: 1px solid rgba(174,238,255,0.62); color: #ffffff; }\n"
+    set c23 = "button.app-row { background: transparent; border: 1px solid transparent; border-radius: 9px; padding: 6px 10px; color: #ffffff; }\n"
+    set c24 = "button.app-row:hover { background-color: rgba(88,200,255,0.28); border: 1px solid rgba(178,240,255,0.55); }\n"
+    set c25 = ".app-name { font-size: 13.5px; font-weight: 700; color: #ffffff; } .app-desc { font-size: 11px; color: #a8def8; }\n"
+    set c26 = "button.fav-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(176,234,255,0.28); border-radius: 9px; padding: 6px; }\n"
+    set c27 = "button.fav-btn:hover { background: rgba(94,206,255,0.34); border-color: #d4f6ff; }\n"
+    set c28 = ".menu-footer-bar { background-image: linear-gradient(to bottom, rgba(10,48,88,0.88), rgba(4,20,40,0.95)); border-top: 1px solid rgba(176,234,255,0.32); padding: 7px 12px; }\n"
+    set c29 = ".menu-footer-lbl { font-size: 12px; color: #b6e6ff; }\n"
+    set c30 = "button.pwr-trigger { background-image: linear-gradient(to bottom, #ff7b6b 0%, #d8362a 50%, #a81c16 52%, #c92b22 100%); border: 1px solid #ffd4ce; border-radius: 9px; padding: 5px 14px; color: #ffffff; font-weight: 700; font-size: 13px; }\n"
+    set c31 = "button.pwr-trigger:hover { background-image: linear-gradient(to bottom, #ff998c 0%, #ee483c 50%, #c0241c 52%, #df382e 100%); }\n"
+    set c32 = "button.fly-item { background: rgba(255,255,255,0.08); border: 1px solid rgba(180,236,255,0.26); border-radius: 8px; padding: 8px 12px; color: #ffffff; font-size: 13px; font-weight: 700; }\n"
+    set c33 = "button.fly-item:hover { background: rgba(96,204,255,0.36); border-color: #d8f8ff; }\n"
+    set c34 = "button.fly-red:hover { background: rgba(236,64,58,0.68); border-color: #ffbeb8; }\n"
+    agtk_load_css(c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16+c17+c18+c19+c20+c21+c22+c23+c24+c25+c26+c27+c28+c29+c30+c31+c32+c33+c34)
+
+// ============================================================================
+// Side Power Flyout Window (pops right beside bottom-right of Start Menu!)
+// ============================================================================
+fn build_power_flyout():
+    set pw = agtk_window_new("AERO Power", 224, 192)
+    rt_set(S_PWR_WIN, pw)
+    agtk_add_class(pw, "pwrflyout")
+    agtk_window_make_popup(pw)
+
+    set box = agtk_box_new(1, 6)
+    agtk_set_margins(box, 10, 10, 10, 10)
+    agtk_container_add(pw, box)
+
+    set b_lock = agtk_button_new_label("Kilitle / Oturum Aç")
+    agtk_button_align_left(b_lock)
+    agtk_add_class(b_lock, "fly-item")
+    agtk_on_clicked(b_lock, on_pwr_action, 0)
+
+    set b_reb = agtk_button_new_label("Yeniden Başlat")
+    agtk_button_align_left(b_reb)
+    agtk_add_class(b_reb, "fly-item")
+    agtk_on_clicked(b_reb, on_pwr_action, 1)
+
+    set b_off = agtk_button_new_label("Bilgisayarı Kapat")
+    agtk_button_align_left(b_off)
+    agtk_add_class(b_off, "fly-item")
+    agtk_add_class(b_off, "fly-red")
+    agtk_on_clicked(b_off, on_pwr_action, 2)
+
+    set b_bios = agtk_button_new_label("AERO BIOS / Kurulum")
+    agtk_button_align_left(b_bios)
+    agtk_add_class(b_bios, "fly-item")
+    agtk_on_clicked(b_bios, on_pwr_action, 3)
+
+    agtk_box_pack(box, b_lock, 0, 0, 0)
+    agtk_box_pack(box, b_reb, 0, 0, 0)
+    agtk_box_pack(box, b_off, 0, 0, 0)
+    agtk_box_pack(box, b_bios, 0, 0, 0)
+
+    agtk_on_key_escape(pw, on_menu_esc, 0)
+    agtk_on_focus_out(pw, on_pwr_focus_out, 0)
+
+fn build_start_menu():
+    set mw = agtk_window_new("AERO Menu", MENU_W, MENU_H)
+    rt_set(S_MENU_WIN, mw)
+    agtk_add_class(mw, "startmenu")
+    agtk_window_make_popup(mw)
+
+    set root = agtk_box_new(1, 0)
+    agtk_container_add(mw, root)
+
+    // Top Header: Mascot + Live Search Box
+    set hdr = agtk_box_new(0, 12)
+    agtk_add_class(hdr, "menu-header")
+    if rt_file_exists("/usr/share/aero-os/mascot.png"):
+        agtk_box_pack(hdr, agtk_image_load("/usr/share/aero-os/mascot.png", 38), 0, 0, 0)
+
+    set srch = agtk_search_entry_new("Uygulama, LibreOffice, Geany veya araç ara... (Enter)")
+    rt_set(S_SEARCH, srch)
+    agtk_add_class(srch, "search-box")
+    agtk_on_search_changed(srch, on_search_changed, 0)
+    agtk_on_activate(srch, on_search_enter, 0)
+    agtk_box_pack(hdr, srch, 1, 1, 0)
+    agtk_box_pack(root, hdr, 0, 0, 0)
+
+    // 3-Column Mint-Style Body
+    set body = agtk_box_new(0, 0)
+    agtk_box_pack(root, body, 1, 1, 0)
+
+    // Col 1: Pinned Favorites Rail (Firefox, Dosya, Terminal, AERO Studio, LibreOffice, MP3)
+    set rail = agtk_box_new(1, 8)
+    agtk_add_class(rail, "rail-col")
+    agtk_set_size(rail, 58, -1)
+    set f: int32 = 0
+    while f < 6:
+        set fb = agtk_button_new()
+        agtk_add_class(fb, "fav-btn")
+        agtk_set_tooltip(fb, app_name(f))
+        agtk_container_add(fb, agtk_image_load(app_icon(f), 28))
+        agtk_on_clicked(fb, on_app_click, f as int64)
+        agtk_on_hover(fb, on_footer_hover, f as int64)
+        agtk_box_pack(rail, fb, 0, 0, 0)
+        f = f + 1
+    agtk_box_pack(body, rail, 0, 0, 0)
+
+    // Col 2: Categories
+    set cats = agtk_box_new(1, 4)
+    agtk_add_class(cats, "cat-col")
+    agtk_set_size(cats, 152, -1)
+    set c: int32 = 0
+    while c < CAT_COUNT:
+        set cb = agtk_button_new_label(cat_name(c))
+        agtk_button_align_left(cb)
+        agtk_add_class(cb, "cat-btn")
+        agtk_on_clicked(cb, on_cat_click, c as int64)
+        agtk_on_hover(cb, on_cat_hover, c as int64)
+        agtk_box_pack(cats, cb, 0, 0, 0)
+        rt_set(S_CAT_BTN_BASE + c, cb)
+        c = c + 1
+    agtk_box_pack(body, cats, 0, 0, 0)
+
+    // Col 3: Scrollable Application List
+    set sc = agtk_scrolled_new()
+    set ab = agtk_box_new(1, 4)
+    rt_set(S_APP_BOX, ab)
+    agtk_set_margins(ab, 8, 8, 8, 8)
+    agtk_container_add(sc, ab)
+    agtk_box_pack(body, sc, 1, 1, 0)
+
+    // Bottom Bar: Status hint on Left + Glossy Power Button on Bottom-Right!
+    set fbar = agtk_box_new(0, 10)
+    agtk_add_class(fbar, "menu-footer-bar")
+    set fl = agtk_label_new("AERO-OS HD (Native .ar)  •  Windows tuşu ile her yerden ara")
+    rt_set(S_FOOTER, fl)
+    agtk_label_align_left(fl)
+    agtk_add_class(fl, "menu-footer-lbl")
+    agtk_box_pack(fbar, fl, 1, 1, 0)
+
+    set pwr_btn = agtk_button_new_label("⏻ Güç ▸")
+    agtk_add_class(pwr_btn, "pwr-trigger")
+    agtk_set_tooltip(pwr_btn, "Yeniden Başlat, Kapat veya Kilitle")
+    agtk_on_clicked(pwr_btn, on_pwr_toggle, 0)
+    agtk_box_pack(fbar, pwr_btn, 0, 0, 0)
+
+    agtk_box_pack(root, fbar, 0, 0, 0)
+
+    agtk_on_key_escape(mw, on_menu_esc, 0)
+    agtk_on_focus_out(mw, on_menu_focus_out, 0)
+    select_category(0)
+
+fn build_taskbar():
+    set sw: int32 = agtk_screen_w()
+    set sh: int32 = agtk_screen_h()
+    set pw = agtk_window_new("AERO Panel", sw, PANEL_H)
+    rt_set(S_PANEL_WIN, pw)
+    agtk_add_class(pw, "panel")
+    agtk_window_make_dock(pw, PANEL_H)
+    agtk_window_move(pw, 0, sh - PANEL_H)
+    agtk_on_destroy_quit(pw)
+
+    set row = agtk_box_new(0, 6)
+    agtk_set_margins(row, 8, 10, 4, 4)
+    agtk_container_add(pw, row)
+
+    // Glossy Green AERO Orb
+    set orb = agtk_button_new()
+    agtk_add_class(orb, "orb-btn")
+    set ob = agtk_box_new(0, 6)
+    agtk_box_pack(ob, agtk_image_load("/usr/share/aero-os/icons/aero-orb.svg", 28), 0, 0, 0)
+    agtk_box_pack(ob, agtk_label_new("AERO"), 0, 0, 0)
+    agtk_container_add(orb, ob)
+    agtk_set_tooltip(orb, "AERO Başlat Menüsü (Windows Tuşu)")
+    agtk_on_clicked(orb, on_orb_click, 0)
+    agtk_box_pack(row, orb, 0, 0, 0)
+
+    // 6 Quick-Launch 3D Frutiger Pinned Icons (+ AERO Antivirus shield!)
+    set p: int32 = 0
+    while p < 5:
+        set pb = agtk_button_new()
+        agtk_add_class(pb, "pin-btn")
+        agtk_set_tooltip(pb, app_name(p))
+        agtk_container_add(pb, agtk_image_load(app_icon(p), 30))
+        agtk_on_clicked(pb, on_pin_click, p as int64)
+        agtk_box_pack(row, pb, 0, 0, 0)
+        p = p + 1
+
+    set av_pin = agtk_button_new()
+    agtk_add_class(av_pin, "pin-btn")
+    agtk_set_tooltip(av_pin, app_name(15))
+    agtk_container_add(av_pin, agtk_image_load(app_icon(15), 30))
+    agtk_on_clicked(av_pin, on_pin_click, 15)
+    agtk_box_pack(row, av_pin, 0, 0, 0)
+
+    // Middle Active Open-Windows Taskbar Strip (fills the empty center area!)
+    set tbox = agtk_box_new(0, 5)
+    rt_set(S_TASKS_BOX, tbox)
+    agtk_set_margins(tbox, 8, 8, 0, 0)
+    agtk_box_pack(row, tbox, 1, 1, 0)
+
+    // Right System Tray
+    set wp_btn = agtk_button_new_label("Duvar Kağıdı")
+    agtk_add_class(wp_btn, "tray-btn")
+    agtk_on_clicked(wp_btn, on_wp_btn, 0)
+    agtk_box_pack(row, wp_btn, 0, 0, 0)
+
+    set nb = agtk_button_new_label("Ağ")
+    rt_set(S_NET_BTN, nb)
+    agtk_add_class(nb, "tray-btn")
+    agtk_on_clicked(nb, on_net_btn, 0)
+    agtk_box_pack(row, nb, 0, 0, 0)
+
+    set kb = agtk_button_new_label("TR")
+    rt_set(S_KM_BTN, kb)
+    agtk_add_class(kb, "tray-btn")
+    agtk_on_clicked(kb, on_km_btn, 0)
+    agtk_box_pack(row, kb, 0, 0, 0)
+
+    set rl = agtk_label_new(rt_get_ram_str())
+    rt_set(S_RAM_LBL, rl)
+    agtk_add_class(rl, "ram-lbl")
+    agtk_box_pack(row, rl, 0, 0, 0)
+
+    set cl = agtk_label_new(rt_get_clock_str())
+    rt_set(S_CLK_LBL, cl)
+    agtk_add_class(cl, "clock-lbl")
+    agtk_box_pack(row, cl, 0, 0, 0)
+
+    agtk_window_show_all(pw)
+
+fn main():
+    agtk_init()
+    load_frutiger_css()
+
+    set wcnt: int32 = rt_scan_wallpapers("/usr/share/aero-os/wallpapers")
+    rt_set(S_WP_COUNT, wcnt as uint64)
+    rt_set(S_WP_IDX, 0 as uint64)
+    rt_set(S_KEYMAP_US, 0 as uint64)
+    rt_set(S_LAST_WSIG, 0 as uint64)
+
+    build_power_flyout()
+    build_start_menu()
+    build_taskbar()
+    on_status_tick(0)
+    poll_open_windows(0)
+
+    agtk_timeout_sec(2, on_status_tick, 0)
+    agtk_timeout_ms(300, poll_open_windows, 0)
+    agtk_on_sigusr1(on_sigusr1)
+    agtk_main()

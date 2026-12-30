@@ -1,0 +1,205 @@
+// ============================================================================
+// AERO-OS HD v2.0 — Frutiger Aero Glass Password Login & Lock Screen
+// WRITTEN 100% IN AERO (.ar) — Compiled by AERO + LLVM to Native x86_64 ELF!
+// Runs automatically on every boot whenever a password was set in Setup!
+// ============================================================================
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_file_exists(path: string) -> bool
+extern fn rt_verify_password(pw: string) -> bool
+extern fn rt_get_profile_user() -> string
+extern fn rt_get_big_clock_str() -> string
+extern fn rt_get_date_str() -> string
+extern fn rt_spawn_cmd(cmdline: string)
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_main_quit()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_fullscreen(win: uint64)
+extern fn agtk_window_block_close(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_window_opacity(win: uint64, pct: int32)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_entry_new(placeholder: string, is_password: int32) -> uint64
+extern fn agtk_entry_get_text(entry: uint64) -> string
+extern fn agtk_entry_set_text(entry: uint64, txt: string)
+extern fn agtk_grab_focus(w: uint64)
+extern fn agtk_image_load(icon_or_path: string, size: int32) -> uint64
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_set_size(w: uint64, width: int32, height: int32)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_set_sensitive(w: uint64, s: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_activate(w: uint64, cb: *void, tag: int64)
+extern fn agtk_timeout_sec(sec: int32, cb: *void, tag: int64)
+extern fn agtk_timeout_ms(ms: int32, cb: *void, tag: int64)
+
+const S_WIN: int32   = 0
+const S_PASS: int32  = 1
+const S_ERR: int32   = 2
+const S_CLK: int32   = 3
+const S_DATE: int32  = 4
+const S_FADE: int32   = 5
+const S_FAILS: int32  = 6
+const S_LOCKED: int32 = 7
+const S_BTN: int32    = 8
+
+fn on_unlock_cooldown(tag: int64) -> int32:
+    rt_set(S_LOCKED, 0 as uint64)
+    rt_set(S_FAILS, 0 as uint64)
+    agtk_set_sensitive(rt_get(S_PASS), 1)
+    agtk_set_sensitive(rt_get(S_BTN), 1)
+    agtk_label_set_text(rt_get(S_ERR), "Kilitleme süresi doldu. Şifreni tekrar deneyebilirsin.")
+    agtk_grab_focus(rt_get(S_PASS))
+    return 0
+
+fn on_fade_in(tag: int64) -> int32:
+    set v: int32 = (rt_get(S_FADE) as int32) + 15
+    if v >= 100:
+        agtk_window_opacity(rt_get(S_WIN), 100)
+        return 0
+    rt_set(S_FADE, v as uint64)
+    agtk_window_opacity(rt_get(S_WIN), v)
+    return 1
+
+fn on_clock_tick(tag: int64) -> int32:
+    agtk_label_set_text(rt_get(S_CLK), rt_get_big_clock_str())
+    agtk_label_set_text(rt_get(S_DATE), rt_get_date_str())
+    return 1
+
+fn try_unlock(tag: int64):
+    if rt_get(S_LOCKED) != 0:
+        return
+    set pw = agtk_entry_get_text(rt_get(S_PASS))
+    if rt_verify_password(pw):
+        agtk_main_quit()
+    else:
+        set fails: int32 = (rt_get(S_FAILS) as int32) + 1
+        rt_set(S_FAILS, fails as uint64)
+        agtk_entry_set_text(rt_get(S_PASS), "")
+        if fails >= 5:
+            rt_set(S_LOCKED, 1 as uint64)
+            agtk_set_sensitive(rt_get(S_PASS), 0)
+            agtk_set_sensitive(rt_get(S_BTN), 0)
+            agtk_label_set_text(rt_get(S_ERR), "5 hatalı deneme! Kaba kuvvet koruması: 15 saniye kilitlendi.")
+            agtk_timeout_sec(15, on_unlock_cooldown, 0)
+        else:
+            agtk_label_set_text(rt_get(S_ERR), "Hatalı şifre! Lütfen tekrar deneyin.")
+            agtk_grab_focus(rt_get(S_PASS))
+
+fn on_reboot(tag: int64):
+    rt_spawn_cmd("/usr/bin/aero-bsod --restart")
+
+fn on_shutdown(tag: int64):
+    rt_spawn_cmd("/usr/bin/aero-bsod --shutdown")
+
+fn main():
+    agtk_init()
+    set c1 = "window.login-win { background-image: linear-gradient(155deg, #0b62a8 0%, #093d72 48%, #041d3c 100%); color: #ffffff; }\n"
+    set c2 = ".clock-big { font-size: 56px; font-weight: 300; color: #f0fbff; text-shadow: 0 3px 10px rgba(0,0,0,0.45); }\n"
+    set c3 = ".date-sub { font-size: 16px; font-weight: 600; color: #b6e6ff; }\n"
+    set c4 = ".glass-card { background-image: linear-gradient(160deg, rgba(84,186,248,0.34), rgba(10,48,88,0.72)); border: 1.5px solid rgba(196,244,255,0.72); border-radius: 18px; padding: 28px 34px; }\n"
+    set c5 = ".uname { font-size: 24px; font-weight: 700; color: #ffffff; text-shadow: 0 1px 4px rgba(0,0,0,0.5); }\n"
+    set c6 = "entry.pw-box { background-color: rgba(4,20,40,0.88); color: #ffffff; border: 1.5px solid #66d4ff; border-radius: 10px; padding: 10px 14px; font-size: 15px; }\n"
+    set c7 = "button.login-btn { background-image: linear-gradient(to bottom, #7cf874 0%, #22be34 50%, #0d8222 52%, #1aa434 100%); border: 1px solid #d4ffda; border-radius: 10px; padding: 10px 22px; color: #ffffff; font-weight: 700; font-size: 14px; }\n"
+    set c8 = "button.login-btn:hover { background-image: linear-gradient(to bottom, #a4ff9c 0%, #34dc46 50%, #149e2e 52%, #28be42 100%); }\n"
+    set c9 = ".err-lbl { font-size: 13px; font-weight: 700; color: #ff9c9c; }\n"
+    set c10 = "button.pwr-sm { background: rgba(255,255,255,0.12); border: 1px solid rgba(190,240,255,0.45); border-radius: 9px; padding: 7px 14px; color: #e8f8ff; font-weight: 600; }\n"
+    set c11 = "button.pwr-sm:hover { background: rgba(94,202,255,0.36); }\n"
+    agtk_load_css(c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11)
+
+    set win = agtk_window_new("AERO-OS HD Giriş", 1280, 800)
+    rt_set(S_WIN, win)
+    agtk_add_class(win, "login-win")
+    agtk_window_fullscreen(win)
+    agtk_window_block_close(win)
+
+    set root = agtk_box_new(1, 0)
+    agtk_container_add(win, root)
+
+    // Top Clock
+    set top = agtk_box_new(1, 2)
+    agtk_set_margins(top, 0, 0, 48, 24)
+    set clk = agtk_label_new(rt_get_big_clock_str())
+    rt_set(S_CLK, clk)
+    agtk_add_class(clk, "clock-big")
+    set dt = agtk_label_new(rt_get_date_str())
+    rt_set(S_DATE, dt)
+    agtk_add_class(dt, "date-sub")
+    agtk_box_pack(top, clk, 0, 0, 0)
+    agtk_box_pack(top, dt, 0, 0, 0)
+    agtk_box_pack(root, top, 0, 0, 0)
+
+    // Center Glass Login Card
+    set mid = agtk_box_new(0, 0)
+    agtk_box_pack(mid, agtk_box_new(0, 0), 1, 1, 0)
+
+    set card = agtk_box_new(1, 14)
+    agtk_add_class(card, "glass-card")
+    agtk_set_size(card, 380, -1)
+
+    if rt_file_exists("/usr/share/aero-os/mascot.png"):
+        agtk_box_pack(card, agtk_image_load("/usr/share/aero-os/mascot.png", 116), 0, 0, 0)
+
+    set un = agtk_label_new(rt_get_profile_user())
+    agtk_add_class(un, "uname")
+    agtk_box_pack(card, un, 0, 0, 0)
+
+    set sub = agtk_label_new("AERO-OS HD — Oturum açmak için şifreni gir")
+    agtk_add_class(sub, "date-sub")
+    agtk_box_pack(card, sub, 0, 0, 0)
+
+    set pw = agtk_entry_new("Şifre", 1)
+    rt_set(S_PASS, pw)
+    agtk_add_class(pw, "pw-box")
+    agtk_on_activate(pw, try_unlock, 0)
+    agtk_box_pack(card, pw, 0, 0, 0)
+
+    set btn = agtk_button_new_label("Giriş Yap →")
+    rt_set(S_BTN, btn)
+    agtk_add_class(btn, "login-btn")
+    agtk_on_clicked(btn, try_unlock, 0)
+    agtk_box_pack(card, btn, 0, 0, 0)
+
+    set err = agtk_label_new("")
+    rt_set(S_ERR, err)
+    agtk_add_class(err, "err-lbl")
+    agtk_box_pack(card, err, 0, 0, 0)
+
+    agtk_box_pack(mid, card, 0, 0, 0)
+    agtk_box_pack(mid, agtk_box_new(0, 0), 1, 1, 0)
+    agtk_box_pack(root, mid, 1, 1, 0)
+
+    // Bottom-Right Power Bar
+    set bot = agtk_box_new(0, 10)
+    agtk_set_margins(bot, 24, 28, 16, 22)
+    set info = agtk_label_new("AERO-OS HD v2.0 • Native .ar Güvenli Oturum")
+    agtk_add_class(info, "date-sub")
+    agtk_box_pack(bot, info, 0, 0, 0)
+    agtk_box_pack(bot, agtk_box_new(0, 0), 1, 1, 0)
+
+    set br = agtk_button_new_label("Yeniden Başlat")
+    agtk_add_class(br, "pwr-sm")
+    agtk_on_clicked(br, on_reboot, 0)
+    set bo = agtk_button_new_label("Bilgisayarı Kapat")
+    agtk_add_class(bo, "pwr-sm")
+    agtk_on_clicked(bo, on_shutdown, 0)
+    agtk_box_pack(bot, br, 0, 0, 0)
+    agtk_box_pack(bot, bo, 0, 0, 0)
+    agtk_box_pack(root, bot, 0, 0, 0)
+
+    rt_set(S_FADE, 10 as uint64)
+    agtk_window_opacity(win, 10)
+    agtk_window_show_all(win)
+    agtk_grab_focus(pw)
+    agtk_timeout_ms(20, on_fade_in, 0)
+    agtk_timeout_sec(1, on_clock_tick, 0)
+    agtk_main()

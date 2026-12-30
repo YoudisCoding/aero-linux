@@ -1,0 +1,10 @@
+*.vdi
+*.vmdk
+*.vhd
+*.iso
+*.pyc
+__pycache__/
+build/
+.aero_intermediate/
+*.tmp
+*.log

@@ -1,0 +1,134 @@
+// ============================================================================
+// AERO-OS HD — Stop-Code BSOD Screen + Clean ACPI Restart / Shutdown Overlay
+// WRITTEN 100% IN AERO (.ar) — Compiled by AERO + LLVM to Native x86_64 ELF!
+// ============================================================================
+
+extern fn rt_argc() -> int32
+extern fn rt_argv(idx: int32) -> string
+extern fn rt_spawn_cmd(cmdline: string)
+extern fn rt_str_contains_ci(hay: string, needle: string) -> bool
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_main_quit()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_fullscreen(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_label_wrap(lbl: uint64)
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_on_key_escape(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_key_enter(w: uint64, cb: *void, tag: int64)
+extern fn agtk_timeout_sec(sec: int32, cb: *void, tag: int64)
+
+fn stop_title(arg: string) -> string:
+    if arg == "1":
+        return "DIVIDE_BY_ZERO_ERROR (0x00000001)"
+    if arg == "2":
+        return "INVALID_OPCODE_EXCEPTION (0x00000002)"
+    if arg == "3":
+        return "GENERAL_PROTECTION_FAULT (0x00000003)"
+    if arg == "4":
+        return "PAGE_FAULT_IN_NONPAGED_AREA (0x00000004)"
+    if arg == "5":
+        return "KERNEL_STACK_OVERFLOW (0x00000005)"
+    if arg == "6":
+        return "MEMORY_MANAGEMENT_FAILURE (0x00000006)"
+    if arg == "7":
+        return "CRITICAL_DRIVER_FAULT (0x00000007)"
+    return "MANUALLY_INITIATED_CRASH (0x00000008)"
+
+fn on_esc(tag: int64):
+    agtk_main_quit()
+
+fn on_enter_reboot(tag: int64):
+    rt_spawn_cmd("doas reboot")
+    agtk_main_quit()
+
+fn on_power_exec(tag: int64) -> int32:
+    if tag == 1:
+        rt_spawn_cmd("doas reboot")
+    else:
+        rt_spawn_cmd("doas poweroff")
+    return 0
+
+fn show_power_screen(is_restart: bool):
+    set css = "window { background-image: linear-gradient(155deg, #0b5694 0%, #072c52 55%, #041528 100%); color: #ffffff; }\n.big { font-size: 32px; font-weight: 800; color: #e4f8ff; }\n.sub { font-size: 16px; color: #9ad8f8; }\n"
+    agtk_load_css(css)
+    set win = agtk_window_new("AERO-OS Power", 1280, 800)
+    agtk_window_fullscreen(win)
+
+    set box = agtk_box_new(1, 16)
+    agtk_set_margins(box, 80, 80, 280, 80)
+    agtk_container_add(win, box)
+
+    set msg = "AERO-OS Kapatılıyor..."
+    set tag: int64 = 0
+    if is_restart:
+        msg = "AERO-OS Yeniden Başlatılıyor..."
+        tag = 1
+
+    set l1 = agtk_label_new(msg)
+    agtk_add_class(l1, "big")
+    set l2 = agtk_label_new("Native AERO oturumu güvenli şekilde sonlandırılıyor ve ACPI komutu gönderiliyor...")
+    agtk_add_class(l2, "sub")
+    agtk_box_pack(box, l1, 0, 0, 0)
+    agtk_box_pack(box, l2, 0, 0, 0)
+    agtk_window_show_all(win)
+    agtk_timeout_sec(1, on_power_exec, tag)
+    agtk_main()
+
+fn show_bsod(code_arg: string):
+    set css = "window { background-color: #0b4da2; color: #ffffff; }\n.sad { font-size: 88px; font-weight: 300; color: #ffffff; }\n.h1 { font-size: 26px; font-weight: 700; color: #ffffff; }\n.code { font-family: \"DejaVu Sans Mono\", monospace; font-size: 17px; color: #d6ecff; }\n.hint { font-size: 15px; color: #9ad4ff; }\n"
+    agtk_load_css(css)
+    set win = agtk_window_new("AERO-OS BSOD", 1280, 800)
+    agtk_window_fullscreen(win)
+
+    set box = agtk_box_new(1, 18)
+    agtk_set_margins(box, 96, 96, 86, 86)
+    agtk_container_add(win, box)
+
+    set lsad = agtk_label_new(":(")
+    agtk_label_align_left(lsad)
+    agtk_add_class(lsad, "sad")
+
+    set lh1 = agtk_label_new("AERO-OS kritik bir sistem hatası algıladı ve güvenli moda geçti.")
+    agtk_label_align_left(lh1)
+    agtk_label_wrap(lh1)
+    agtk_add_class(lh1, "h1")
+
+    set lcode = agtk_label_new("STOP CODE: " + stop_title(code_arg) + "\nMODULE:    aero-panel / aero-os-hd (Native x86_64 ELF compiled from .ar)\nRUNTIME:   AERO Native LLVM Backend + Linux Kernel")
+    agtk_label_align_left(lcode)
+    agtk_add_class(lcode, "code")
+
+    set lhint = agtk_label_new("[ENTER] Sistemi Yeniden Başlat    •    [ESC] Masaüstüne Güvenle Dön")
+    agtk_label_align_left(lhint)
+    agtk_add_class(lhint, "hint")
+
+    agtk_box_pack(box, lsad, 0, 0, 0)
+    agtk_box_pack(box, lh1, 0, 0, 0)
+    agtk_box_pack(box, lcode, 0, 0, 0)
+    agtk_box_pack(box, lhint, 0, 0, 0)
+
+    agtk_on_key_escape(win, on_esc, 0)
+    agtk_on_key_enter(win, on_enter_reboot, 0)
+    agtk_window_show_all(win)
+    agtk_main()
+
+fn main():
+    agtk_init()
+    set arg = "8"
+    if rt_argc() > 1:
+        arg = rt_argv(1)
+    if arg == "--restart":
+        show_power_screen(true)
+    else if arg == "--shutdown":
+        show_power_screen(false)
+    else:
+        show_bsod(arg)

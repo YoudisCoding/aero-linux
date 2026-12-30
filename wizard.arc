@@ -1,0 +1,6 @@
+source = "src/aero-wizard.ar"
+output = "build/aero-wizard.o"
+file_type = "obj"
+mode = "object"
+optimization = "release"
+target = "x86_64-unknown-linux-musl"

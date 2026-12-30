@@ -1,0 +1,6 @@
+source = "src/aero-av.ar"
+output = "build/aero-av.o"
+file_type = "obj"
+mode = "object"
+optimization = "release"
+target = "x86_64-unknown-linux-musl"

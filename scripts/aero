@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# AERO-OS Linux — Native AERO Language Compiler (`/usr/local/bin/aero`)
+# Compiles .ar source files directly into NATIVE x86_64 Linux ELF executables via GCC -O2!
+import os, re, subprocess, sys, tempfile
+
+def transpile_aero_to_c(src: str) -> str:
+    lines = src.splitlines()
+    out = [
+        "#include <stdio.h>",
+        "#include <stdlib.h>",
+        "#include <string.h>",
+        "#include <stdbool.h>",
+        "#include <math.h>",
+        "static bool aero_proc_alive(const char* name) {",
+        "  char cmd[256]; snprintf(cmd, sizeof(cmd), \"pgrep -f %s >/dev/null 2>&1\", name);",
+        "  return system(cmd) == 0;",
+        "}",
+    ]
+    funcs = []
+    main_stmts = []
+    in_fn = False
+    has_main = False
+    declared = set()
+
+    def conv_expr(e: str) -> str:
+        return e.strip()
+
+    def conv_stmt(line: str, target: list, local_vars: set):
+        s = line.strip()
+        if not s or s.startswith("//"):
+            return
+        # print(...)
+        m = re.match(r'^print\s*\((.*)\)\s*$', s)
+        if m:
+            arg = m.group(1).strip()
+            if (arg.startswith('"') and arg.endswith('"')):
+                target.append(f'    printf("%s\\n", {arg});')
+            elif arg in local_vars and local_vars[arg] == "str":
+                target.append(f'    printf("%s\\n", {arg});')
+            elif arg in local_vars and local_vars[arg] == "double":
+                target.append(f'    printf("%g\\n", {arg});')
+            else:
+                target.append(f'    printf("%lld\\n", (long long)({arg}));')
+            return
+        # set name = expr
+        m = re.match(r'^set\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z0-9_]+))?\s*=\s*(.+)$', s)
+        if m:
+            name, ty, val = m.group(1), m.group(2), m.group(3).strip()
+            if val.startswith('"') and val.endswith('"'):
+                if name not in local_vars:
+                    local_vars[name] = "str"
+                    target.append(f'    const char* {name} = {val};')
+                else:
+                    target.append(f'    {name} = {val};')
+            elif "." in val and re.match(r'^[0-9\.\+\-\*/\s\(\)]+$', val):
+                if name not in local_vars:
+                    local_vars[name] = "double"
+                    target.append(f'    double {name} = {val};')
+                else:
+                    target.append(f'    {name} = {val};')
+            else:
+                if name not in local_vars:
+                    local_vars[name] = "int"
+                    target.append(f'    long long {name} = (long long)({val});')
+                else:
+                    target.append(f'    {name} = (long long)({val});')
+            return
+        # is "proc" alive
+        m = re.match(r'^is\s+"([^"]+)"\s+(alive|running)$', s)
+        if m:
+            target.append(f'    printf("%s\\n", aero_proc_alive("{m.group(1)}") ? "true" : "false");')
+            return
+        # is expr even|odd|positive|negative|zero
+        m = re.match(r'^is\s+(.+?)\s+(even|odd|positive|negative|zero)$', s)
+        if m:
+            e, p = m.group(1), m.group(2)
+            cond = {"even": f"(({e})%2==0)", "odd": f"(({e})%2!=0)", "positive": f"(({e})>0)", "negative": f"(({e})<0)", "zero": f"(({e})==0)"}[p]
+            target.append(f'    printf("%s\\n", {cond} ? "true" : "false");')
+            return
+        # is lhs =|==|!=|>|<|>=|<= rhs
+        m = re.match(r'^is\s+(.+?)\s*(==|!=|>=|<=|=|>|<)\s*(.+)$', s)
+        if m:
+            l, op, r = m.group(1), m.group(2), m.group(3)
+            if op == "=": op = "=="
+            target.append(f'    printf("%s\\n", (({l}) {op} ({r})) ? "true" : "false");')
+            return
+        # loop (N) as i {
+        m = re.match(r'^loop\s*\((.+)\)\s+as\s+([A-Za-z_]\w*)\s*\{$', s)
+        if m:
+            local_vars[m.group(2)] = "int"
+            target.append(f'    for (long long {m.group(2)} = 0; {m.group(2)} < (long long)({m.group(1)}); {m.group(2)}++) {{')
+            return
+        # single-line loop N stmt
+        m = re.match(r'^loop\s+(\d+)\s+(.+)$', s)
+        if m:
+            local_vars["i"] = "int"
+            target.append(f'    for (long long i = 0; i < {m.group(1)}; i++) {{')
+            conv_stmt(m.group(2), target, local_vars)
+            target.append('    }')
+            return
+        # if / else if / else / while / }
+        if s.startswith("if ") and s.endswith("{"):
+            target.append(f'    if ({s[3:-1].strip()}) {{'); return
+        if s.startswith("} else if ") and s.endswith("{"):
+            target.append(f'    }} else if ({s[10:-1].strip()}) {{'); return
+        if s.startswith("while ") and s.endswith("{"):
+            target.append(f'    while ({s[6:-1].strip()}) {{'); return
+        if s in ("}", "} else {"):
+            target.append(f'    {s}'); return
+        if s.startswith("return "):
+            target.append(f'    {s};'); return
+        target.append(f'    {s};')
+
+    lvars = {}
+    i = 0
+    while i < len(lines):
+        s = lines[i].strip()
+        m_fn = re.match(r'^(?:function|fn)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)(?:\s*->\s*([A-Za-z0-9_]+))?\s*\{$', s)
+        if m_fn:
+            fname, params, rty = m_fn.group(1), m_fn.group(2).strip(), m_fn.group(3)
+            if fname == "main":
+                has_main = True
+                fvars = {}
+                funcs.append("int main(void) {")
+            else:
+                cr = "void" if (not rty or rty == "void") else ("const char*" if rty == "string" else "long long")
+                cp = []
+                fvars = {}
+                if params:
+                    for p in params.split(","):
+                        pn, pt = [x.strip() for x in p.split(":")]
+                        fvars[pn] = "str" if pt == "string" else "int"
+                        cp.append(("const char* " if pt == "string" else "long long ") + pn)
+                funcs.append(f"{cr} {fname}({', '.join(cp) or 'void'}) {{")
+            depth = 1
+            i += 1
+            while i < len(lines) and depth > 0:
+                ls = lines[i].strip()
+                depth += ls.count("{") - ls.count("}")
+                if depth == 0:
+                    if fname == "main":
+                        funcs.append("    return 0;\n}")
+                    else:
+                        funcs.append("}")
+                    break
+                conv_stmt(ls, funcs, fvars)
+                i += 1
+            i += 1
+            continue
+        conv_stmt(s, main_stmts, lvars)
+        i += 1
+
+    out.extend(funcs)
+    if not has_main:
+        out.append("int main(void) {")
+        out.extend(main_stmts)
+        out.append("    return 0;\n}")
+    return "\n".join(out) + "\n"
+
+def compile_ar(src_path: str, out_bin: str) -> bool:
+    with open(src_path, "r", encoding="utf-8") as f:
+        c_code = transpile_aero_to_c(f.read())
+    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as tf:
+        tf.write(c_code)
+        c_path = tf.name
+    try:
+        r = subprocess.run(["gcc", "-O2", c_path, "-o", out_bin, "-lm"], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.stderr.write("AERO DERLEME HATASI:\n" + r.stderr + "\n")
+            return False
+        return True
+    finally:
+        if os.path.exists(c_path):
+            os.remove(c_path)
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("help", "-h", "--help"):
+        print("AERO Native Linux Compiler v0.4 (AERO-OS Linux)")
+        print("  aero run <dosya.ar>             -> Native Linux ELF derle ve calistir")
+        print("  aero build <dosya.ar> -o <cikti> -> Standalone native Linux executable uret")
+        return
+    if args[0] == "version":
+        print("AERO v0.4.0-linux-x86_64 (Native ELF Backend)")
+        return
+    if args[0] == "run" and len(args) >= 2:
+        tmp_bin = "/tmp/aero_run_bin"
+        if compile_ar(args[1], tmp_bin):
+            sys.exit(subprocess.call([tmp_bin]))
+        sys.exit(1)
+    if args[0] == "build" and len(args) >= 2:
+        out_bin = os.path.splitext(args[1])[0]
+        if "-o" in args:
+            idx = args.index("-o")
+            if idx + 1 < len(args):
+                out_bin = args[idx + 1]
+        if compile_ar(args[1], out_bin):
+            print(f"AERO BUILD BASARILI -> {out_bin} ({os.path.getsize(out_bin)} bayt Native Linux ELF)")
+            sys.exit(0)
+        sys.exit(1)
+    # Shorthand: aero dosya.ar
+    if args[0].endswith(".ar"):
+        tmp_bin = "/tmp/aero_run_bin"
+        if compile_ar(args[0], tmp_bin):
+            sys.exit(subprocess.call([tmp_bin]))
+        sys.exit(1)
+    print("Bilinmeyen komut. 'aero help' yazin.")
+
+if __name__ == "__main__":
+    main()

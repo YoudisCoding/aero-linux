@@ -1,0 +1,291 @@
+// ============================================================================
+// AERO-OS HD v2.0 — AERO BIOS / UEFI Setup Utility (Firmware Configuration)
+// WRITTEN 100% IN AERO (.ar) — Compiled by AERO + LLVM to Native x86_64 ELF!
+// Accessible directly from Boot Menu ("AERO BIOS / UEFI Setup Utility")
+// OR from the Start Menu Power Flyout!
+// ============================================================================
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_has_password() -> bool
+extern fn rt_clear_password()
+extern fn rt_get_profile_user() -> string
+extern fn rt_get_lan_ip() -> string
+extern fn rt_get_ram_str() -> string
+extern fn rt_get_big_clock_str() -> string
+extern fn rt_get_date_str() -> string
+extern fn rt_hw_cpu() -> string
+extern fn rt_hw_cores() -> int32
+extern fn rt_hw_disk() -> string
+extern fn rt_hw_uptime() -> string
+extern fn rt_get_boot_timeout() -> int32
+extern fn rt_set_boot_timeout(sec: int32)
+extern fn rt_get_animations() -> int32
+extern fn rt_set_animations(enabled: int32)
+extern fn rt_remove_file(path: string)
+extern fn rt_home_path(rel: string) -> string
+extern fn rt_spawn_cmd(cmdline: string)
+extern fn aero_str_from_i64(v: int64) -> string
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_main_quit()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_fullscreen(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_notebook_new() -> uint64
+extern fn agtk_notebook_add(nb: uint64, page: uint64)
+extern fn agtk_notebook_set_page(nb: uint64, idx: int32)
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_button_set_label(btn: uint64, lbl: string)
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_key_escape(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_key_f10(w: uint64, cb: *void, tag: int64)
+
+const S_NB: int32        = 0
+const S_STATUS: int32    = 1
+const S_BOOT_BTN: int32  = 2
+const S_ANIM_BTN: int32  = 3
+const S_PW_LBL: int32    = 4
+const S_BOOT_VAL: int32  = 5
+const S_ANIM_VAL: int32  = 6
+const S_TAB_BASE: int32  = 20 // 20..24
+
+fn select_tab(idx: int32):
+    agtk_notebook_set_page(rt_get(S_NB), idx)
+    set i: int32 = 0
+    while i < 5:
+        set b = rt_get(S_TAB_BASE + i)
+        if i == idx:
+            agtk_add_class(b, "bios-tab-act")
+        else:
+            agtk_remove_class_stub(b)
+        i = i + 1
+
+extern fn agtk_remove_class(w: uint64, cls: string)
+fn agtk_remove_class_stub(w: uint64):
+    agtk_remove_class(w, "bios-tab-act")
+
+fn on_tab_click(tag: int64):
+    select_tab(tag as int32)
+
+fn on_toggle_boot_timeout(tag: int64):
+    set cur: int32 = rt_get(S_BOOT_VAL) as int32
+    set nxt: int32 = 5
+    if cur == 3: nxt = 5
+    else if cur == 5: nxt = 10
+    else: nxt = 3
+    rt_set(S_BOOT_VAL, nxt as uint64)
+    rt_set_boot_timeout(nxt)
+    agtk_button_set_label(rt_get(S_BOOT_BTN), "Boot Menü Bekleme Süresi: [ " + aero_str_from_i64(nxt as int64) + " saniye ]")
+    agtk_label_set_text(rt_get(S_STATUS), "KAYDEDİLDİ: /boot/extlinux.conf TIMEOUT = " + aero_str_from_i64(nxt as int64) + "s")
+
+fn on_toggle_anim(tag: int64):
+    set cur: int32 = rt_get(S_ANIM_VAL) as int32
+    set nxt: int32 = 0
+    if cur == 0: nxt = 1
+    rt_set(S_ANIM_VAL, nxt as uint64)
+    rt_set_animations(nxt)
+    if nxt == 1:
+        agtk_button_set_label(rt_get(S_ANIM_BTN), "Frutiger Cam & Pencere Animasyonları: [ ENABLED ]")
+        agtk_label_set_text(rt_get(S_STATUS), "KAYDEDİLDİ: Picom pencere açma/kapama animasyonları etkinleştirildi.")
+    else:
+        agtk_button_set_label(rt_get(S_ANIM_BTN), "Frutiger Cam & Pencere Animasyonları: [ DISABLED ]")
+        agtk_label_set_text(rt_get(S_STATUS), "KAYDEDİLDİ: Animasyonlar devre dışı bırakıldı.")
+
+fn on_clear_pw(tag: int64):
+    rt_clear_password()
+    agtk_label_set_text(rt_get(S_PW_LBL), "Açılış Şifre Koruması (aero-login): [ DISABLED — Otomatik Giriş ]")
+    agtk_label_set_text(rt_get(S_STATUS), "Şifre temizlendi. Sonraki açılışta otomatik giriş yapılacak.")
+
+fn on_rerun_wizard(tag: int64):
+    rt_remove_file(rt_home_path(".config/aero-os/profile.json"))
+    rt_spawn_cmd("/usr/bin/aero-wizard")
+    agtk_main_quit()
+
+fn on_save_exit(tag: int64):
+    agtk_main_quit()
+
+fn on_reboot(tag: int64):
+    rt_spawn_cmd("/usr/bin/aero-bsod --restart")
+    agtk_main_quit()
+
+fn on_poweroff(tag: int64):
+    rt_spawn_cmd("/usr/bin/aero-bsod --shutdown")
+    agtk_main_quit()
+
+fn make_row(label_txt: string, val_txt: string) -> uint64:
+    set r = agtk_box_new(0, 16)
+    set l1 = agtk_label_new(label_txt)
+    agtk_label_align_left(l1); agtk_add_class(l1, "bios-k")
+    set l2 = agtk_label_new(val_txt)
+    agtk_label_align_left(l2); agtk_add_class(l2, "bios-v")
+    agtk_box_pack(r, l1, 0, 0, 0)
+    agtk_box_pack(r, l2, 1, 1, 0)
+    return r
+
+fn main():
+    agtk_init()
+    set c1 = "window.bios-win { background-color: #0000aa; color: #ffffff; font-family: \"DejaVu Sans Mono\", monospace; }\n"
+    set c2 = ".bios-top { background-color: #00aaaa; color: #000055; padding: 10px 20px; font-weight: 800; font-size: 16px; }\n"
+    set c3 = ".bios-bar { background-color: #000080; border-bottom: 2px solid #c0c0c0; padding: 6px 16px; }\n"
+    set c4 = "button.bios-tab { background: transparent; color: #c8d8ff; border: 1px solid transparent; padding: 6px 18px; font-size: 14px; font-weight: 700; }\n"
+    set c5 = "button.bios-tab:hover { background-color: #1644aa; color: #ffffff; }\n"
+    set c6 = "button.bios-tab-act { background-color: #d8d8d8; color: #000088; border: 1px solid #ffffff; }\n"
+    set c7 = ".bios-body { background-color: #d4d4d4; color: #000055; border: 2px solid #ffffff; padding: 24px 32px; }\n"
+    set c8 = ".bios-h { font-size: 16px; font-weight: 800; color: #0000aa; margin-bottom: 8px; }\n"
+    set c9 = ".bios-k { font-size: 14px; font-weight: 700; color: #111155; min-width: 280px; }\n"
+    set c10 = ".bios-v { font-size: 14px; font-weight: 700; color: #005500; }\n"
+    set c11 = "button.bios-opt { background-color: #0000aa; color: #ffff55; border: 1px solid #000055; padding: 10px 16px; font-size: 14px; font-weight: 700; }\n"
+    set c12 = "button.bios-opt:hover { background-color: #0055cc; color: #ffffff; }\n"
+    set c13 = ".bios-foot { background-color: #00aaaa; color: #000055; padding: 8px 20px; font-size: 13px; font-weight: 700; }\n"
+    agtk_load_css(c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13)
+
+    set win = agtk_window_new("AERO-BIOS Setup Utility", 1280, 800)
+    agtk_add_class(win, "bios-win")
+    agtk_window_fullscreen(win)
+
+    set root = agtk_box_new(1, 0)
+    agtk_container_add(win, root)
+
+    // Classic Top Banner
+    set top = agtk_label_new("AERO-OS HD Firmware — AERO BIOS / UEFI Setup Utility v2.0 (Native .ar)")
+    agtk_add_class(top, "bios-top")
+    agtk_box_pack(root, top, 0, 0, 0)
+
+    // Tabs Bar
+    set tbar = agtk_box_new(0, 6)
+    agtk_add_class(tbar, "bios-bar")
+    set t0 = agtk_button_new_label(" Main ")
+    set t1 = agtk_button_new_label(" Advanced ")
+    set t2 = agtk_button_new_label(" Boot ")
+    set t3 = agtk_button_new_label(" Security ")
+    set t4 = agtk_button_new_label(" Exit ")
+    agtk_add_class(t0, "bios-tab"); agtk_add_class(t1, "bios-tab"); agtk_add_class(t2, "bios-tab"); agtk_add_class(t3, "bios-tab"); agtk_add_class(t4, "bios-tab")
+    agtk_on_clicked(t0, on_tab_click, 0); agtk_on_clicked(t1, on_tab_click, 1); agtk_on_clicked(t2, on_tab_click, 2); agtk_on_clicked(t3, on_tab_click, 3); agtk_on_clicked(t4, on_tab_click, 4)
+    rt_set(S_TAB_BASE + 0, t0); rt_set(S_TAB_BASE + 1, t1); rt_set(S_TAB_BASE + 2, t2); rt_set(S_TAB_BASE + 3, t3); rt_set(S_TAB_BASE + 4, t4)
+    agtk_box_pack(tbar, t0, 0, 0, 0); agtk_box_pack(tbar, t1, 0, 0, 0); agtk_box_pack(tbar, t2, 0, 0, 0); agtk_box_pack(tbar, t3, 0, 0, 0); agtk_box_pack(tbar, t4, 0, 0, 0)
+    agtk_box_pack(root, tbar, 0, 0, 0)
+
+    // Main Silver BIOS Panel
+    set wrap = agtk_box_new(1, 0)
+    agtk_set_margins(wrap, 28, 28, 20, 20)
+    set nb = agtk_notebook_new()
+    rt_set(S_NB, nb)
+
+    // --- Tab 0: Main (Live Hardware Info) ---
+    set p0 = agtk_box_new(1, 12)
+    agtk_add_class(p0, "bios-body")
+    set h0 = agtk_label_new("=== Sistem ve Donanım Bilgisi ===")
+    agtk_label_align_left(h0); agtk_add_class(h0, "bios-h")
+    agtk_box_pack(p0, h0, 0, 0, 0)
+    agtk_box_pack(p0, make_row("BIOS / Firmware Sürümü:", "AERO-BIOS v2.0 (Native x86_64 ELF — .ar)"), 0, 0, 0)
+    agtk_box_pack(p0, make_row("İşletim Sistemi:", "AERO-OS HD v2.0 (Linux 6.12 LTS + Native .ar Desktop)"), 0, 0, 0)
+    agtk_box_pack(p0, make_row("İşlemci (CPU):", rt_hw_cpu()), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Aktif Çekirdek Sayısı:", aero_str_from_i64(rt_hw_cores() as int64) + " Çekirdek"), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Sistem Belleği (RAM):", rt_get_ram_str()), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Depolama (SATA 0):", rt_hw_disk()), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Ağ Adresi (Intel E1000):", rt_get_lan_ip()), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Sistem Saati / Tarihi:", rt_get_big_clock_str() + "  |  " + rt_get_date_str()), 0, 0, 0)
+    agtk_box_pack(p0, make_row("Çalışma Süresi (Uptime):", rt_hw_uptime()), 0, 0, 0)
+    agtk_notebook_add(nb, p0)
+
+    // --- Tab 1: Advanced ---
+    set p1 = agtk_box_new(1, 14)
+    agtk_add_class(p1, "bios-body")
+    set h1 = agtk_label_new("=== Gelişmiş Grafik & Masaüstü Ayarları ===")
+    agtk_label_align_left(h1); agtk_add_class(h1, "bios-h")
+    agtk_box_pack(p1, h1, 0, 0, 0)
+    set anim_on: int32 = rt_get_animations()
+    rt_set(S_ANIM_VAL, anim_on as uint64)
+    set albl = "Frutiger Cam & Pencere Animasyonları: [ ENABLED ]"
+    if anim_on == 0:
+        albl = "Frutiger Cam & Pencere Animasyonları: [ DISABLED ]"
+    set abtn = agtk_button_new_label(albl)
+    rt_set(S_ANIM_BTN, abtn)
+    agtk_add_class(abtn, "bios-opt")
+    agtk_on_clicked(abtn, on_toggle_anim, 0)
+    agtk_box_pack(p1, abtn, 0, 0, 0)
+    agtk_box_pack(p1, make_row("Pencere Yöneticisi:", "Openbox + FrutigerAeroGlass 2000s Theme"), 0, 0, 0)
+    agtk_box_pack(p1, make_row("Kompozitör:", "Picom v11 (Fade-In/Out + Rounded Glass Corners)"), 0, 0, 0)
+    agtk_notebook_add(nb, p1)
+
+    // --- Tab 2: Boot ---
+    set p2 = agtk_box_new(1, 14)
+    agtk_add_class(p2, "bios-body")
+    set h2 = agtk_label_new("=== Önyükleme (Boot Manager — /boot/extlinux.conf) ===")
+    agtk_label_align_left(h2); agtk_add_class(h2, "bios-h")
+    agtk_box_pack(p2, h2, 0, 0, 0)
+    set bt: int32 = rt_get_boot_timeout()
+    rt_set(S_BOOT_VAL, bt as uint64)
+    set bbtn = agtk_button_new_label("Boot Menü Bekleme Süresi: [ " + aero_str_from_i64(bt as int64) + " saniye ]")
+    rt_set(S_BOOT_BTN, bbtn)
+    agtk_add_class(bbtn, "bios-opt")
+    agtk_on_clicked(bbtn, on_toggle_boot_timeout, 0)
+    agtk_box_pack(p2, bbtn, 0, 0, 0)
+    agtk_box_pack(p2, make_row("1. Boot Önceliği:", "SATA0: AERO-OS HD (/dev/sda1 Syslinux VESA Menu)"), 0, 0, 0)
+    agtk_box_pack(p2, make_row("2. Boot Seçeneği:", "AERO BIOS / UEFI Setup Utility (aero_mode=bios)"), 0, 0, 0)
+    agtk_box_pack(p2, make_row("3. Boot Seçeneği:", "5 Adımlı Kurulum Sihirbazı (aero_mode=wizard)"), 0, 0, 0)
+    set wbtn = agtk_button_new_label("5 Adımlı Kurulum Sihirbazını (OOBE) Şimdi Başlat")
+    agtk_add_class(wbtn, "bios-opt")
+    agtk_on_clicked(wbtn, on_rerun_wizard, 0)
+    agtk_box_pack(p2, wbtn, 0, 0, 0)
+    agtk_notebook_add(nb, p2)
+
+    // --- Tab 3: Security ---
+    set p3 = agtk_box_new(1, 14)
+    agtk_add_class(p3, "bios-body")
+    set h3 = agtk_label_new("=== Güvenlik & Açılış Şifresi ===")
+    agtk_label_align_left(h3); agtk_add_class(h3, "bios-h")
+    agtk_box_pack(p3, h3, 0, 0, 0)
+    agtk_box_pack(p3, make_row("Aktif Kullanıcı:", rt_get_profile_user()), 0, 0, 0)
+    set pwt = "Açılış Şifre Koruması (aero-login): [ DISABLED — Otomatik Giriş ]"
+    if rt_has_password():
+        pwt = "Açılış Şifre Koruması (aero-login): [ ENABLED — Her Yeniden Başlatmada Şifre İster ]"
+    set pwl = agtk_label_new(pwt)
+    rt_set(S_PW_LBL, pwl)
+    agtk_label_align_left(pwl); agtk_add_class(pwl, "bios-v")
+    agtk_box_pack(p3, pwl, 0, 0, 0)
+    set cpw = agtk_button_new_label("Açılış Şifresini Sıfırla (Şifresiz Otomatik Girişe Geç)")
+    agtk_add_class(cpw, "bios-opt")
+    agtk_on_clicked(cpw, on_clear_pw, 0)
+    agtk_box_pack(p3, cpw, 0, 0, 0)
+    agtk_notebook_add(nb, p3)
+
+    // --- Tab 4: Exit ---
+    set p4 = agtk_box_new(1, 14)
+    agtk_add_class(p4, "bios-body")
+    set h4 = agtk_label_new("=== Kaydet ve Çık ===")
+    agtk_label_align_left(h4); agtk_add_class(h4, "bios-h")
+    agtk_box_pack(p4, h4, 0, 0, 0)
+    set b_save = agtk_button_new_label("[F10] Değişiklikleri Kaydet ve AERO-OS'a Devam Et")
+    set b_reb = agtk_button_new_label("Sistemi Yeniden Başlat (Boot Menüsüne Dön)")
+    set b_off = agtk_button_new_label("Bilgisayarı Kapat (ACPI Power Off)")
+    agtk_add_class(b_save, "bios-opt"); agtk_add_class(b_reb, "bios-opt"); agtk_add_class(b_off, "bios-opt")
+    agtk_on_clicked(b_save, on_save_exit, 0); agtk_on_clicked(b_reb, on_reboot, 0); agtk_on_clicked(b_off, on_poweroff, 0)
+    agtk_box_pack(p4, b_save, 0, 0, 0); agtk_box_pack(p4, b_reb, 0, 0, 0); agtk_box_pack(p4, b_off, 0, 0, 0)
+    agtk_notebook_add(nb, p4)
+
+    agtk_box_pack(wrap, nb, 1, 1, 0)
+    agtk_box_pack(root, wrap, 1, 1, 0)
+
+    // Bottom Key Legend & Status
+    set st = agtk_label_new("[F10] Kaydet & Masaüstüne Geç    |    [ESC] Çık    |    Yukarıdaki sekmelerden Main / Advanced / Boot / Security / Exit seç")
+    rt_set(S_STATUS, st)
+    agtk_add_class(st, "bios-foot")
+    agtk_box_pack(root, st, 0, 0, 0)
+
+    agtk_on_key_escape(win, on_save_exit, 0)
+    agtk_on_key_f10(win, on_save_exit, 0)
+    select_tab(0)
+    agtk_window_show_all(win)
+    agtk_main()

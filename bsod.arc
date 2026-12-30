@@ -1,0 +1,6 @@
+source = "src/aero-bsod.ar"
+output = "build/aero-bsod.o"
+file_type = "obj"
+mode = "object"
+optimization = "release"
+target = "x86_64-unknown-linux-musl"

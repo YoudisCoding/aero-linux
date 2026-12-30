@@ -1,0 +1,334 @@
+// ============================================================================
+// AERO-OS HD v3.0 — AERO Antivirüs & Sistem Güvenlik Merkezi
+// WRITTEN 100% IN AERO (.ar) using AERO's built-in `use antivirus` library!
+// - Real FIPS 180-4 SHA-256 IOC + YARA-style Signature + Shannon Entropy Engine
+// - Quarantine Vault (XOR-locked non-executable isolation, Restore & Shred)
+// - Live OS Security Audit (Firewall, ASLR, kptr, doas, X11 lock, Integrity)
+// - Built-in harmless EICAR standard antivirus test creator!
+// ============================================================================
+
+use antivirus
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_home_path(rel: string) -> string
+extern fn aero_str_from_i64(v: int64) -> string
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_center(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_box_clear(box_w: uint64)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_scrolled_new() -> uint64
+extern fn agtk_scrolled_new_both() -> uint64
+extern fn agtk_notebook_new() -> uint64
+extern fn agtk_notebook_add(nb: uint64, page: uint64)
+extern fn agtk_notebook_set_page(nb: uint64, idx: int32)
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_label_wrap(lbl: uint64)
+extern fn agtk_textview_new(editable: int32) -> uint64
+extern fn agtk_textview_set_text(tv: uint64, txt: string)
+extern fn agtk_progress_new() -> uint64
+extern fn agtk_progress_set(pb: uint64, pct: int32, txt: string)
+extern fn agtk_image_load(icon_or_path: string, size: int32) -> uint64
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_remove_class(w: uint64, cls: string)
+extern fn agtk_set_size(w: uint64, width: int32, height: int32)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_destroy_quit(w: uint64)
+
+const S_NB: int32         = 0
+const S_BANNER_T: int32   = 1
+const S_BANNER_S: int32   = 2
+const S_SCAN_PB: int32    = 3
+const S_FIND_BOX: int32   = 4
+const S_QUAR_BOX: int32   = 5
+const S_AUDIT_TV: int32   = 6
+const S_STATUS: int32     = 7
+const S_TAB_BASE: int32   = 20
+
+fn select_tab(idx: int32):
+    agtk_notebook_set_page(rt_get(S_NB), idx)
+    set i: int32 = 0
+    while i < 4:
+        set b = rt_get(S_TAB_BASE + i)
+        if i == idx: agtk_add_class(b, "av-tab-act")
+        else: agtk_remove_class(b, "av-tab-act")
+        i = i + 1
+
+fn on_tab(tag: int64):
+    select_tab(tag as int32)
+    if tag == 2:
+        refresh_quarantine_list()
+    else if tag == 3:
+        refresh_audit()
+
+fn refresh_audit():
+    set rep = antivirus.audit_system()
+    agtk_textview_set_text(rt_get(S_AUDIT_TV), rep)
+
+fn on_audit_refresh(tag: int64):
+    refresh_audit()
+    agtk_label_set_text(rt_get(S_STATUS), "Sistem güvenlik denetimi ve SHA-256 bütünlük kontrolü yenilendi.")
+
+fn on_quar_delete(tag: int64):
+    set id = antivirus.quarantine_id(tag)
+    if antivirus.quarantine_delete(id):
+        agtk_label_set_text(rt_get(S_STATUS), "Karantinadaki tehdit kalıcı olarak silindi: " + id)
+    refresh_quarantine_list()
+
+fn on_quar_restore(tag: int64):
+    set id = antivirus.quarantine_id(tag)
+    if antivirus.quarantine_restore(id):
+        agtk_label_set_text(rt_get(S_STATUS), "Dosya geri yüklendi: " + id)
+    refresh_quarantine_list()
+
+fn refresh_quarantine_list():
+    set qbox = rt_get(S_QUAR_BOX)
+    agtk_box_clear(qbox)
+    set cnt: int64 = antivirus.quarantine_count()
+    if cnt == 0:
+        set emp = agtk_label_new("Karantina kasası boş — izole edilmiş tehdit bulunmuyor.")
+        agtk_add_class(emp, "av-sub")
+        agtk_set_margins(emp, 8, 8, 20, 8)
+        agtk_box_pack(qbox, emp, 0, 0, 0)
+        agtk_window_show_all(qbox)
+        return
+    set i: int64 = 0
+    while i < cnt:
+        set row = agtk_box_new(0, 8)
+        agtk_add_class(row, "av-card")
+        set lbl = agtk_label_new(antivirus.quarantine_entry(i))
+        agtk_label_align_left(lbl); agtk_label_wrap(lbl)
+        agtk_add_class(lbl, "av-mono")
+        set b_res = agtk_button_new_label("Geri Yükle")
+        agtk_add_class(b_res, "av-btn-sm")
+        agtk_on_clicked(b_res, on_quar_restore, i)
+        set b_del = agtk_button_new_label("Kalıcı Sil")
+        agtk_add_class(b_del, "av-btn-red")
+        agtk_on_clicked(b_del, on_quar_delete, i)
+        agtk_box_pack(row, lbl, 1, 1, 0)
+        agtk_box_pack(row, b_res, 0, 0, 0)
+        agtk_box_pack(row, b_del, 0, 0, 0)
+        agtk_box_pack(qbox, row, 0, 0, 0)
+        i = i + 1
+    agtk_window_show_all(qbox)
+
+fn on_quarantine_finding(tag: int64):
+    set path = antivirus.finding_path(tag)
+    set qid = antivirus.quarantine(path)
+    agtk_label_set_text(rt_get(S_STATUS), "TEHDİT KARANTİNAYA ALINDI & KİLİTLENDİ (" + qid + "): " + path)
+    run_scan_dir(rt_home_path(""))
+    refresh_quarantine_list()
+
+fn run_scan_dir(target_dir: string):
+    select_tab(1)
+    agtk_progress_set(rt_get(S_SCAN_PB), 45, "Taranıyor: " + target_dir)
+    set hits: int64 = antivirus.scan_dir(target_dir)
+    set scanned: int64 = antivirus.scanned_count()
+    set s_str = aero_str_from_i64(scanned)
+    set h_str = aero_str_from_i64(hits)
+
+    set fbox = rt_get(S_FIND_BOX)
+    agtk_box_clear(fbox)
+
+    if hits == 0:
+        agtk_progress_set(rt_get(S_SCAN_PB), 100, "TEMİZ — " + s_str + " dosya tarandı, 0 tehdit!")
+        agtk_label_set_text(rt_get(S_BANNER_T), "Sistem Güvende & Korunuyor")
+        agtk_label_set_text(rt_get(S_BANNER_S), "Son tarama temiz (" + s_str + " dosya, " + aero_str_from_i64(antivirus.signature_count()) + " aktif imza + entropi motoru).")
+        set ok = agtk_label_new("✓ Tehdit bulunmadı! Taranan " + s_str + " dosyanın tamamı imza, SHA-256 ve entropi kontrolünden geçti.")
+        agtk_add_class(ok, "av-ok")
+        agtk_set_margins(ok, 10, 10, 20, 10)
+        agtk_box_pack(fbox, ok, 0, 0, 0)
+    else:
+        agtk_progress_set(rt_get(S_SCAN_PB), 100, "UYARI — " + h_str + " TEHDİT BULUNDU (" + s_str + " dosya tarandı)!")
+        agtk_label_set_text(rt_get(S_BANNER_T), "DİKKAT: " + h_str + " Tehdit Tespit Edildi!")
+        agtk_label_set_text(rt_get(S_BANNER_S), "Aşağıdaki tehditleri hemen Karantinaya Al butonuna basarak izole edin.")
+        set i: int64 = 0
+        while i < hits:
+            set card = agtk_box_new(0, 10)
+            agtk_add_class(card, "av-threat-card")
+            set info = agtk_box_new(1, 2)
+            set r_lbl = agtk_label_new("[" + antivirus.finding_severity(i) + "] " + antivirus.finding_rule(i))
+            agtk_label_align_left(r_lbl); agtk_add_class(r_lbl, "av-threat-t")
+            set p_lbl = agtk_label_new(antivirus.finding_path(i))
+            agtk_label_align_left(p_lbl); agtk_label_wrap(p_lbl); agtk_add_class(p_lbl, "av-mono")
+            set h_lbl = agtk_label_new("SHA-256: " + antivirus.finding_hash(i))
+            agtk_label_align_left(h_lbl); agtk_add_class(h_lbl, "av-sub")
+            agtk_box_pack(info, r_lbl, 0, 0, 0)
+            agtk_box_pack(info, p_lbl, 0, 0, 0)
+            agtk_box_pack(info, h_lbl, 0, 0, 0)
+
+            set bq = agtk_button_new_label("Karantinaya Al")
+            agtk_add_class(bq, "av-btn-red")
+            agtk_on_clicked(bq, on_quarantine_finding, i)
+            agtk_box_pack(card, info, 1, 1, 0)
+            agtk_box_pack(card, bq, 0, 0, 0)
+            agtk_box_pack(fbox, card, 0, 0, 0)
+            i = i + 1
+
+    agtk_label_set_text(rt_get(S_STATUS), "Tarama bitti: " + s_str + " dosya incelendi, " + h_str + " tehdit tespit edildi.")
+    agtk_window_show_all(fbox)
+
+fn on_quick_scan(tag: int64):
+    run_scan_dir(rt_home_path(""))
+
+fn on_tmp_scan(tag: int64):
+    run_scan_dir("/tmp")
+
+fn on_eicar_test(tag: int64):
+    set tp = rt_home_path("Downloads/eicar_test_virus.com")
+    antivirus.write_eicar_test(tp)
+    agtk_label_set_text(rt_get(S_STATUS), "Zararsız EICAR test dosyası oluşturuldu (" + tp + ") — taranıyor...")
+    run_scan_dir(rt_home_path("Downloads"))
+
+fn main():
+    agtk_init()
+    set c1 = "window.av-win { background-image: linear-gradient(155deg, #093c58 0%, #06243c 55%, #041526 100%); color: #ffffff; }\n"
+    set c2 = ".av-hdr { background-image: linear-gradient(to bottom, rgba(46,204,132,0.52), rgba(10,92,86,0.45)); border-bottom: 1px solid rgba(154,255,214,0.48); padding: 14px 20px; }\n"
+    set c3 = ".av-title { font-size: 20px; font-weight: 800; color: #eafff5; } .av-sub { font-size: 12.5px; color: #b2e8dc; }\n"
+    set c4 = ".av-tabs { background-color: rgba(4,18,34,0.68); border-bottom: 1px solid rgba(140,224,255,0.25); padding: 6px 14px; }\n"
+    set c5 = "button.av-tab { background: transparent; color: #c8ecff; border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 13px; }\n"
+    set c6 = "button.av-tab:hover, button.av-tab-act { background-image: linear-gradient(to bottom, rgba(58,214,154,0.55), rgba(18,130,98,0.62)); border-color: #a8ffe0; color: #ffffff; }\n"
+    set c7 = "button.av-btn-go { background-image: linear-gradient(to bottom, #6cf688, #1db84c 52%, #0e8234 100%); border: 1px solid #c8ffd8; border-radius: 9px; padding: 10px 18px; color: #ffffff; font-weight: 700; font-size: 13.5px; }\n"
+    set c8 = "button.av-btn-sm { background: rgba(255,255,255,0.12); border: 1px solid rgba(174,234,255,0.42); border-radius: 8px; padding: 8px 14px; color: #e6f8ff; font-weight: 600; }\n"
+    set c9 = "button.av-btn-red { background-image: linear-gradient(to bottom, #ff7868, #d42e24 52%, #9e1812 100%); border: 1px solid #ffc8c2; border-radius: 8px; padding: 8px 14px; color: #ffffff; font-weight: 700; }\n"
+    set c10 = ".av-card { background-color: rgba(8,40,66,0.72); border: 1px solid rgba(154,228,255,0.3); border-radius: 10px; padding: 10px 14px; }\n"
+    set c11 = ".av-threat-card { background-color: rgba(112,20,24,0.76); border: 1.5px solid #ff8c84; border-radius: 10px; padding: 10px 14px; }\n"
+    set c12 = ".av-threat-t { font-size: 14px; font-weight: 800; color: #ffd4d0; } .av-ok { font-size: 14px; font-weight: 700; color: #88ffb8; }\n"
+    set c13 = ".av-mono { font-family: \"DejaVu Sans Mono\", monospace; font-size: 12px; color: #d8f2ff; }\n"
+    set c14 = "textview.audit-tv, textview.audit-tv text { background-color: #041220; color: #a6ffd4; font-family: \"DejaVu Sans Mono\", monospace; font-size: 12.5px; }\n"
+    set c15 = ".av-foot { background-color: rgba(3,14,26,0.85); color: #9ad8f4; font-size: 12px; padding: 6px 14px; border-top: 1px solid rgba(140,224,255,0.22); }\n"
+    set c16 = "progressbar trough { background-color: rgba(4,18,34,0.8); border-radius: 8px; min-height: 22px; } progressbar progress { background-image: linear-gradient(to right, #32d888, #44c4ff); border-radius: 8px; min-height: 22px; }\n"
+    agtk_load_css(c1+c2+c3+c4+c5+c6+c7+c8+c9+c10+c11+c12+c13+c14+c15+c16)
+
+    set win = agtk_window_new("AERO Antivirüs — Güvenlik Merkezi (Native .ar)", 860, 580)
+    agtk_add_class(win, "av-win")
+    agtk_window_center(win)
+    agtk_on_destroy_quit(win)
+
+    set root = agtk_box_new(1, 0)
+    agtk_container_add(win, root)
+
+    // Top Frutiger Emerald Shield Banner
+    set hdr = agtk_box_new(0, 16)
+    agtk_add_class(hdr, "av-hdr")
+    agtk_box_pack(hdr, agtk_image_load("/usr/share/aero-os/icons/shield.png", 58), 0, 0, 0)
+    set htxt = agtk_box_new(1, 3)
+    set bt = agtk_label_new("AERO Antivirüs — Sistem Güvende & Korunuyor")
+    rt_set(S_BANNER_T, bt); agtk_label_align_left(bt); agtk_add_class(bt, "av-title")
+    set bs = agtk_label_new("Motor: AERO `use antivirus` (SHA-256 IOC + " + aero_str_from_i64(antivirus.signature_count()) + " İmza + Entropi Heuristik + Karantina)")
+    rt_set(S_BANNER_S, bs); agtk_label_align_left(bs); agtk_add_class(bs, "av-sub")
+    agtk_box_pack(htxt, bt, 0, 0, 0); agtk_box_pack(htxt, bs, 0, 0, 0)
+    agtk_box_pack(hdr, htxt, 1, 1, 0)
+    agtk_box_pack(root, hdr, 0, 0, 0)
+
+    // Tab Navigation Bar
+    set tbar = agtk_box_new(0, 8)
+    agtk_add_class(tbar, "av-tabs")
+    set t0 = agtk_button_new_label("Genel Bakış")
+    set t1 = agtk_button_new_label("Tehdit Taraması")
+    set t2 = agtk_button_new_label("Karantina Kasası")
+    set t3 = agtk_button_new_label("Sistem Güvenlik Denetimi")
+    agtk_add_class(t0, "av-tab"); agtk_add_class(t1, "av-tab"); agtk_add_class(t2, "av-tab"); agtk_add_class(t3, "av-tab")
+    agtk_on_clicked(t0, on_tab, 0); agtk_on_clicked(t1, on_tab, 1); agtk_on_clicked(t2, on_tab, 2); agtk_on_clicked(t3, on_tab, 3)
+    rt_set(S_TAB_BASE + 0, t0); rt_set(S_TAB_BASE + 1, t1); rt_set(S_TAB_BASE + 2, t2); rt_set(S_TAB_BASE + 3, t3)
+    agtk_box_pack(tbar, t0, 0, 0, 0); agtk_box_pack(tbar, t1, 0, 0, 0); agtk_box_pack(tbar, t2, 0, 0, 0); agtk_box_pack(tbar, t3, 0, 0, 0)
+    agtk_box_pack(root, tbar, 0, 0, 0)
+
+    set nb = agtk_notebook_new()
+    rt_set(S_NB, nb)
+
+    // === TAB 0: Overview ===
+    set p0 = agtk_box_new(1, 14)
+    agtk_set_margins(p0, 22, 22, 20, 20)
+    set info_c = agtk_box_new(1, 8)
+    agtk_add_class(info_c, "av-card")
+    set il1 = agtk_label_new("Aktif Koruma Katmanları (AERO-OS HD v3.0):")
+    agtk_label_align_left(il1); agtk_add_class(il1, "av-title")
+    set il2 = agtk_label_new("• İmza & SHA-256 Motoru: EICAR, Ters Kabuk (Reverse Shell), Gizlenmiş Pipe ve Yetki Yükseltme kuralları\n• Shannon Entropi Heuristiği: Paketlenmiş / şifrelenmiş şüpheli ELF & PE dosyalarını tespit eder\n• Karantina Kasası: Yakalanan tehditleri XOR-kilitli ve çalıştırılamaz kasaya taşır\n• İşletim Sistemi Sertleştirme: nftables Güvenlik Duvarı, Çekirdek ASLR/kptr/ptrace, Kilitli Root & Sıkı doas")
+    agtk_label_align_left(il2); agtk_label_wrap(il2); agtk_add_class(il2, "av-sub")
+    agtk_box_pack(info_c, il1, 0, 0, 0); agtk_box_pack(info_c, il2, 0, 0, 0)
+    agtk_box_pack(p0, info_c, 0, 0, 0)
+
+    set act = agtk_box_new(0, 12)
+    set b_qs = agtk_button_new_label("Hızlı Tarama (/home/aero)")
+    agtk_add_class(b_qs, "av-btn-go"); agtk_on_clicked(b_qs, on_quick_scan, 0)
+    set b_ts = agtk_button_new_label("/tmp Taraması")
+    agtk_add_class(b_ts, "av-btn-sm"); agtk_on_clicked(b_ts, on_tmp_scan, 0)
+    set b_ei = agtk_button_new_label("EICAR Test Virüsü Oluştur & Yakala")
+    agtk_add_class(b_ei, "av-btn-sm"); agtk_on_clicked(b_ei, on_eicar_test, 0)
+    agtk_box_pack(act, b_qs, 0, 0, 0); agtk_box_pack(act, b_ts, 0, 0, 0); agtk_box_pack(act, b_ei, 0, 0, 0)
+    agtk_box_pack(p0, act, 0, 0, 0)
+    agtk_notebook_add(nb, p0)
+
+    // === TAB 1: Threat Scanner ===
+    set p1 = agtk_box_new(1, 10)
+    agtk_set_margins(p1, 18, 18, 14, 14)
+    set srow = agtk_box_new(0, 10)
+    set b1 = agtk_button_new_label("Kullanıcı Klasörünü Tara")
+    agtk_add_class(b1, "av-btn-go"); agtk_on_clicked(b1, on_quick_scan, 0)
+    set b2 = agtk_button_new_label("EICAR Testi Çalıştır")
+    agtk_add_class(b2, "av-btn-sm"); agtk_on_clicked(b2, on_eicar_test, 0)
+    agtk_box_pack(srow, b1, 0, 0, 0); agtk_box_pack(srow, b2, 0, 0, 0)
+    agtk_box_pack(p1, srow, 0, 0, 0)
+
+    set spb = agtk_progress_new()
+    rt_set(S_SCAN_PB, spb)
+    agtk_progress_set(spb, 0, "Tarama için hazır")
+    agtk_box_pack(p1, spb, 0, 0, 0)
+
+    set sc_f = agtk_scrolled_new()
+    set fb = agtk_box_new(1, 8)
+    rt_set(S_FIND_BOX, fb)
+    agtk_container_add(sc_f, fb)
+    agtk_box_pack(p1, sc_f, 1, 1, 0)
+    agtk_notebook_add(nb, p1)
+
+    // === TAB 2: Quarantine Vault ===
+    set p2 = agtk_box_new(1, 10)
+    agtk_set_margins(p2, 18, 18, 14, 14)
+    set qh = agtk_label_new("Karantina Kasası (~/.aero-quarantine — XOR Kilitli & Çalıştırılamaz)")
+    agtk_label_align_left(qh); agtk_add_class(qh, "av-sub")
+    agtk_box_pack(p2, qh, 0, 0, 0)
+    set sc_q = agtk_scrolled_new()
+    set qb = agtk_box_new(1, 8)
+    rt_set(S_QUAR_BOX, qb)
+    agtk_container_add(sc_q, qb)
+    agtk_box_pack(p2, sc_q, 1, 1, 0)
+    agtk_notebook_add(nb, p2)
+
+    // === TAB 3: Live OS Security Audit ===
+    set p3 = agtk_box_new(1, 10)
+    agtk_set_margins(p3, 18, 18, 14, 14)
+    set brf = agtk_button_new_label("Güvenlik Denetimini & SHA-256 Bütünlüğünü Yenile")
+    agtk_add_class(brf, "av-btn-go"); agtk_on_clicked(brf, on_audit_refresh, 0)
+    agtk_box_pack(p3, brf, 0, 0, 0)
+    set sc_a = agtk_scrolled_new_both()
+    set atv = agtk_textview_new(0)
+    rt_set(S_AUDIT_TV, atv)
+    agtk_add_class(atv, "audit-tv")
+    agtk_container_add(sc_a, atv)
+    agtk_box_pack(p3, sc_a, 1, 1, 0)
+    agtk_notebook_add(nb, p3)
+
+    agtk_box_pack(root, nb, 1, 1, 0)
+
+    set st = agtk_label_new("AERO Antivirüs (Native .ar) hazır — Gerçek imza, SHA-256, entropi ve sistem bütünlük denetimi aktif.")
+    rt_set(S_STATUS, st); agtk_label_align_left(st); agtk_add_class(st, "av-foot")
+    agtk_box_pack(root, st, 0, 0, 0)
+
+    select_tab(0)
+    refresh_quarantine_list()
+    refresh_audit()
+    agtk_window_show_all(win)
+    agtk_main()

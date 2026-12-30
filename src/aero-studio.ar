@@ -1,0 +1,129 @@
+// ============================================================================
+// AERO-OS HD v2.0 — AERO Studio IDE (Write, Compile & Run Native AERO Programs)
+// WRITTEN 100% IN AERO (.ar) — BSOD test button removed!
+// ============================================================================
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_file_exists(path: string) -> bool
+extern fn rt_read_file(path: string) -> string
+extern fn rt_write_file(path: string, content: string) -> bool
+extern fn rt_home_path(rel: string) -> string
+extern fn rt_exec_aero_file(ar_path: string) -> string
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_center(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_scrolled_new_both() -> uint64
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_textview_new(editable: int32) -> uint64
+extern fn agtk_textview_set_text(tv: uint64, txt: string)
+extern fn agtk_textview_get_text(tv: uint64) -> string
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_set_size(w: uint64, width: int32, height: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_destroy_quit(w: uint64)
+
+const S_EDITOR: int32 = 0
+const S_OUTPUT: int32 = 1
+const S_STATUS: int32 = 2
+
+fn sample_code() -> string:
+    return "// AERO-OS HD v2.0 — Native AERO Studio IDE\nfunction topla(a: int, b: int) -> int {\n    return a + b\n}\n\nprint(\"Merhaba AERO-OS HD!\")\nset sonuc = topla(42, 58)\nprint(sonuc)\n"
+
+fn on_run_click(tag: int64):
+    set src = agtk_textview_get_text(rt_get(S_EDITOR))
+    set p = rt_home_path("aero_studio_temp.ar")
+    rt_write_file(p, src)
+    agtk_label_set_text(rt_get(S_STATUS), "Derleniyor ve native ELF çalıştırılıyor...")
+    set out = rt_exec_aero_file(p)
+    agtk_textview_set_text(rt_get(S_OUTPUT), out)
+    agtk_label_set_text(rt_get(S_STATUS), "Tamamlandı: " + p)
+
+fn open_os_file(path: string):
+    if rt_file_exists(path):
+        agtk_textview_set_text(rt_get(S_EDITOR), rt_read_file(path))
+        agtk_label_set_text(rt_get(S_STATUS), "Açıldı: " + path)
+    else:
+        agtk_textview_set_text(rt_get(S_OUTPUT), path + " bulunamadı.")
+
+fn on_open_src(tag: int64):
+    if tag == 0:      open_os_file("/usr/src/aero-os/aero-panel.ar")
+    else if tag == 1: open_os_file("/usr/src/aero-os/aero-login.ar")
+    else if tag == 2: open_os_file("/usr/src/aero-os/aero-bios.ar")
+    else:             agtk_textview_set_text(rt_get(S_EDITOR), sample_code())
+
+fn main():
+    agtk_init()
+    set c1 = "window.studio-win { background-color: #0b1b2b; color: #e8f6ff; }\n"
+    set c2 = ".toolbar { background-image: linear-gradient(to bottom, #2478be, #0f4478 52%, #0a2d54 100%); border-bottom: 1px solid #68ccff; padding: 8px 12px; }\n"
+    set c3 = "button.run-btn { background-image: linear-gradient(to bottom, #70f874, #1eb234 52%, #0e8222 100%); color: #ffffff; font-weight: 700; border-radius: 7px; padding: 6px 14px; border: 1px solid #c8ffd0; }\n"
+    set c4 = "button.tool-btn { background-color: rgba(255,255,255,0.14); color: #e8f8ff; font-weight: 600; border-radius: 7px; padding: 6px 11px; border: 1px solid rgba(176,234,255,0.42); }\n"
+    set c5 = "textview.code-ed, textview.code-ed text { background-color: #07131f; color: #dff4ff; font-family: \"DejaVu Sans Mono\", monospace; font-size: 13px; }\n"
+    set c6 = "textview.out-ed, textview.out-ed text { background-color: #040c14; color: #84ffaa; font-family: \"DejaVu Sans Mono\", monospace; font-size: 12px; }\n"
+    set c7 = ".status { background-color: #071a2d; color: #9cd6f8; font-size: 12px; padding: 5px 12px; border-top: 1px solid #1e4d78; }\n"
+    agtk_load_css(c1 + c2 + c3 + c4 + c5 + c6 + c7)
+
+    set win = agtk_window_new("AERO Studio IDE — Native .ar Edition", 920, 610)
+    agtk_add_class(win, "studio-win")
+    agtk_window_center(win)
+    agtk_on_destroy_quit(win)
+
+    set root = agtk_box_new(1, 0)
+    agtk_container_add(win, root)
+
+    set tb = agtk_box_new(0, 8)
+    agtk_add_class(tb, "toolbar")
+    set b_run = agtk_button_new_label("▶ Derle & Çalıştır")
+    agtk_add_class(b_run, "run-btn")
+    agtk_on_clicked(b_run, on_run_click, 0)
+
+    set b_p = agtk_button_new_label("aero-panel.ar")
+    set b_l = agtk_button_new_label("aero-login.ar")
+    set b_b = agtk_button_new_label("aero-bios.ar")
+    set b_s = agtk_button_new_label("Örnek Kod")
+    agtk_add_class(b_p, "tool-btn"); agtk_add_class(b_l, "tool-btn"); agtk_add_class(b_b, "tool-btn"); agtk_add_class(b_s, "tool-btn")
+    agtk_on_clicked(b_p, on_open_src, 0); agtk_on_clicked(b_l, on_open_src, 1); agtk_on_clicked(b_b, on_open_src, 2); agtk_on_clicked(b_s, on_open_src, 3)
+
+    agtk_box_pack(tb, b_run, 0, 0, 0)
+    agtk_box_pack(tb, b_p, 0, 0, 0)
+    agtk_box_pack(tb, b_l, 0, 0, 0)
+    agtk_box_pack(tb, b_b, 0, 0, 0)
+    agtk_box_pack(tb, agtk_box_new(0, 0), 1, 1, 0)
+    agtk_box_pack(tb, b_s, 0, 0, 0)
+    agtk_box_pack(root, tb, 0, 0, 0)
+
+    set sc1 = agtk_scrolled_new_both()
+    set ed = agtk_textview_new(1)
+    rt_set(S_EDITOR, ed)
+    agtk_add_class(ed, "code-ed")
+    agtk_textview_set_text(ed, sample_code())
+    agtk_container_add(sc1, ed)
+    agtk_box_pack(root, sc1, 1, 1, 0)
+
+    set sc2 = agtk_scrolled_new_both()
+    agtk_set_size(sc2, -1, 150)
+    set out_v = agtk_textview_new(0)
+    rt_set(S_OUTPUT, out_v)
+    agtk_add_class(out_v, "out-ed")
+    agtk_textview_set_text(out_v, "AERO Studio hazır — ▶ Derle & Çalıştır tuşuna bas veya işletim sisteminin .ar kodlarını aç.")
+    agtk_container_add(sc2, out_v)
+    agtk_box_pack(root, sc2, 0, 0, 0)
+
+    set st = agtk_label_new("Hazır • Native x86_64 ELF (.ar -> LLVM)")
+    rt_set(S_STATUS, st)
+    agtk_label_align_left(st)
+    agtk_add_class(st, "status")
+    agtk_box_pack(root, st, 0, 0, 0)
+
+    agtk_window_show_all(win)
+    agtk_main()

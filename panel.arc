@@ -1,0 +1,6 @@
+source = "src/aero-panel.ar"
+output = "build/aero-panel.o"
+file_type = "obj"
+mode = "object"
+optimization = "release"
+target = "x86_64-unknown-linux-musl"

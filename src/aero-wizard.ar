@@ -1,0 +1,462 @@
+// ============================================================================
+// AERO-OS HD v2.0 — Detailed 5-Step Frutiger Aero Glass Setup Wizard (OOBE)
+// WRITTEN 100% IN AERO (.ar) — Compiled by AERO + LLVM to Native x86_64 ELF!
+// Step 1: Welcome, Language, Keyboard & Timezone
+// Step 2: Account & Real Reboot Password Setup (with confirmation!)
+// Step 3: Usage Mode & Open-Source Software Selection (LibreOffice, Geany, Git,
+//         GCC/GDB/CMake, GIMP, Mousepad, Galculator, htop)
+// Step 4: Frutiger Aero 2000s Glass Theme, Window Animations & Live WP Picker
+// Step 5: Live Animated Installation & Shortcut Setup -> Launch Desktop!
+// ============================================================================
+
+extern fn rt_get(slot: int32) -> uint64
+extern fn rt_set(slot: int32, val: uint64)
+extern fn rt_str_empty(s: string) -> bool
+extern fn rt_file_exists(path: string) -> bool
+extern fn rt_write_file(path: string, content: string) -> bool
+extern fn rt_home_path(rel: string) -> string
+extern fn rt_set_password(pw: string)
+extern fn rt_clear_password()
+extern fn rt_set_animations(enabled: int32)
+extern fn rt_spawn_cmd(cmdline: string)
+extern fn rt_scan_wallpapers(dir: string) -> int32
+extern fn rt_get_wallpaper(idx: int32) -> string
+
+extern fn agtk_init()
+extern fn agtk_main()
+extern fn agtk_main_quit()
+extern fn agtk_load_css(css: string)
+extern fn agtk_window_new(title: string, w: int32, h: int32) -> uint64
+extern fn agtk_window_center(win: uint64)
+extern fn agtk_window_show_all(win: uint64)
+extern fn agtk_window_opacity(win: uint64, pct: int32)
+extern fn agtk_box_new(vertical: int32, spacing: int32) -> uint64
+extern fn agtk_box_pack(box_w: uint64, child: uint64, expand: int32, fill: int32, pad: int32)
+extern fn agtk_container_add(parent: uint64, child: uint64)
+extern fn agtk_notebook_new() -> uint64
+extern fn agtk_notebook_add(nb: uint64, page: uint64)
+extern fn agtk_notebook_set_page(nb: uint64, idx: int32)
+extern fn agtk_button_new_label(lbl: string) -> uint64
+extern fn agtk_button_set_label(btn: uint64, lbl: string)
+extern fn agtk_label_new(txt: string) -> uint64
+extern fn agtk_label_set_text(lbl: uint64, txt: string)
+extern fn agtk_label_align_left(lbl: uint64)
+extern fn agtk_label_wrap(lbl: uint64)
+extern fn agtk_entry_new(placeholder: string, is_password: int32) -> uint64
+extern fn agtk_entry_get_text(entry: uint64) -> string
+extern fn agtk_entry_set_text(entry: uint64, txt: string)
+extern fn agtk_combo_new() -> uint64
+extern fn agtk_combo_add(combo: uint64, txt: string)
+extern fn agtk_combo_set_active(combo: uint64, idx: int32)
+extern fn agtk_combo_get_active(combo: uint64) -> int32
+extern fn agtk_check_new(lbl: string, active: int32) -> uint64
+extern fn agtk_check_get(chk: uint64) -> int32
+extern fn agtk_check_set(chk: uint64, active: int32)
+extern fn agtk_progress_new() -> uint64
+extern fn agtk_progress_set(pb: uint64, pct: int32, txt: string)
+extern fn agtk_image_load(icon_or_path: string, size: int32) -> uint64
+extern fn agtk_image_load_rect(path: string, w: int32, h: int32) -> uint64
+extern fn agtk_image_set_rect(img: uint64, path: string, w: int32, h: int32)
+extern fn agtk_add_class(w: uint64, cls: string)
+extern fn agtk_set_size(w: uint64, width: int32, height: int32)
+extern fn agtk_set_margins(w: uint64, l: int32, r: int32, t: int32, b: int32)
+extern fn agtk_set_sensitive(w: uint64, s: int32)
+extern fn agtk_on_clicked(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_changed(w: uint64, cb: *void, tag: int64)
+extern fn agtk_on_destroy_quit(w: uint64)
+extern fn agtk_timeout_ms(ms: int32, cb: *void, tag: int64)
+
+const S_WIN: int32      = 0
+const S_NB: int32       = 1
+const S_STEP: int32     = 2
+const S_TOP_PB: int32   = 3
+const S_BACK_BTN: int32 = 4
+const S_NEXT_BTN: int32 = 5
+const S_KB_COMBO: int32 = 6
+const S_TZ_COMBO: int32 = 7
+const S_USER: int32     = 8
+const S_PASS1: int32    = 9
+const S_PASS2: int32    = 10
+const S_PW_ERR: int32   = 11
+const S_PROF: int32     = 12
+const S_CHK_LO: int32   = 13
+const S_CHK_DEV: int32  = 14
+const S_CHK_GFX: int32  = 15
+const S_CHK_ANIM: int32 = 16
+const S_WP_IMG: int32   = 17
+const S_WP_IDX: int32   = 18
+const S_WP_CNT: int32   = 19
+const S_WP_LBL: int32   = 20
+const S_INST_PB: int32  = 21
+const S_INST_LOG: int32 = 22
+const S_INST_ST: int32  = 23
+const S_FADE: int32     = 24
+
+fn on_fade_in(tag: int64) -> int32:
+    set v: int32 = (rt_get(S_FADE) as int32) + 15
+    if v >= 100:
+        agtk_window_opacity(rt_get(S_WIN), 100)
+        return 0
+    rt_set(S_FADE, v as uint64)
+    agtk_window_opacity(rt_get(S_WIN), v)
+    return 1
+
+fn update_step_ui():
+    set st: int32 = rt_get(S_STEP) as int32
+    agtk_notebook_set_page(rt_get(S_NB), st)
+    if st == 0:
+        agtk_progress_set(rt_get(S_TOP_PB), 20, "Adım 1 / 5 — Hoş Geldin & Klavye")
+        agtk_set_sensitive(rt_get(S_BACK_BTN), 0)
+        agtk_button_set_label(rt_get(S_NEXT_BTN), "İleri →")
+    else if st == 1:
+        agtk_progress_set(rt_get(S_TOP_PB), 40, "Adım 2 / 5 — Kullanıcı Hesabı & Şifre")
+        agtk_set_sensitive(rt_get(S_BACK_BTN), 1)
+        agtk_button_set_label(rt_get(S_NEXT_BTN), "İleri →")
+    else if st == 2:
+        agtk_progress_set(rt_get(S_TOP_PB), 60, "Adım 3 / 5 — Yazılım & Açık Kaynak Paketler")
+        agtk_set_sensitive(rt_get(S_BACK_BTN), 1)
+        agtk_button_set_label(rt_get(S_NEXT_BTN), "İleri →")
+    else if st == 3:
+        agtk_progress_set(rt_get(S_TOP_PB), 80, "Adım 4 / 5 — Frutiger Aero Cam Tema & Duvar Kağıdı")
+        agtk_set_sensitive(rt_get(S_BACK_BTN), 1)
+        agtk_button_set_label(rt_get(S_NEXT_BTN), "Kurulumu Başlat →")
+    else:
+        agtk_progress_set(rt_get(S_TOP_PB), 100, "Adım 5 / 5 — Sistem Hazırlanıyor")
+        agtk_set_sensitive(rt_get(S_BACK_BTN), 0)
+        agtk_set_sensitive(rt_get(S_NEXT_BTN), 0)
+        agtk_button_set_label(rt_get(S_NEXT_BTN), "Hazırlanıyor...")
+
+fn on_profile_changed(tag: int64):
+    set p: int32 = agtk_combo_get_active(rt_get(S_PROF))
+    if p == 0:
+        // Yazilim Gelistirme -> LibreOffice + Dev Tools ON!
+        agtk_check_set(rt_get(S_CHK_LO), 1)
+        agtk_check_set(rt_get(S_CHK_DEV), 1)
+        agtk_check_set(rt_get(S_CHK_GFX), 1)
+    else if p == 1:
+        // Ofis & Internet -> LibreOffice ON
+        agtk_check_set(rt_get(S_CHK_LO), 1)
+        agtk_check_set(rt_get(S_CHK_DEV), 0)
+        agtk_check_set(rt_get(S_CHK_GFX), 0)
+    else if p == 2:
+        // Multimedya & Tasarim -> GIMP ON
+        agtk_check_set(rt_get(S_CHK_LO), 0)
+        agtk_check_set(rt_get(S_CHK_DEV), 0)
+        agtk_check_set(rt_get(S_CHK_GFX), 1)
+    else:
+        agtk_check_set(rt_get(S_CHK_LO), 1)
+        agtk_check_set(rt_get(S_CHK_DEV), 1)
+        agtk_check_set(rt_get(S_CHK_GFX), 1)
+
+fn refresh_wp_preview():
+    set idx: int32 = rt_get(S_WP_IDX) as int32
+    set path = rt_get_wallpaper(idx)
+    if rt_file_exists(path):
+        agtk_image_set_rect(rt_get(S_WP_IMG), path, 340, 180)
+        agtk_label_set_text(rt_get(S_WP_LBL), "Seçili Duvar Kağıdı: " + path)
+
+fn on_wp_prev(tag: int64):
+    set cnt: int32 = rt_get(S_WP_CNT) as int32
+    if cnt <= 0:
+        return
+    set cur: int32 = rt_get(S_WP_IDX) as int32
+    set nxt: int32 = cur - 1
+    if nxt < 0:
+        nxt = cnt - 1
+    rt_set(S_WP_IDX, nxt as uint64)
+    refresh_wp_preview()
+
+fn on_wp_next(tag: int64):
+    set cnt: int32 = rt_get(S_WP_CNT) as int32
+    if cnt <= 0:
+        return
+    set cur: int32 = rt_get(S_WP_IDX) as int32
+    set nxt: int32 = (cur + 1) % cnt
+    rt_set(S_WP_IDX, nxt as uint64)
+    refresh_wp_preview()
+
+fn write_desktop_shortcut(fname: string, name: string, exec_cmd: string, icon: string):
+    set body = "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=" + exec_cmd + "\nIcon=" + icon + "\nTerminal=false\n"
+    set p = rt_home_path("Desktop/" + fname)
+    rt_write_file(p, body)
+    rt_spawn_cmd("chmod +x '" + p + "'")
+
+fn on_install_tick(tag: int64) -> int32:
+    set phase: int32 = rt_get(S_INST_ST) as int32
+    set pb = rt_get(S_INST_PB)
+    set lg = rt_get(S_INST_LOG)
+
+    if phase == 0:
+        agtk_progress_set(pb, 20, "20% — Klavye ve Kullanıcı Hesabı Kaydediliyor...")
+        set kb: int32 = agtk_combo_get_active(rt_get(S_KB_COMBO))
+        if kb == 1:
+            rt_spawn_cmd("setxkbmap us")
+        else:
+            rt_spawn_cmd("setxkbmap tr")
+        set uname = agtk_entry_get_text(rt_get(S_USER))
+        if rt_str_empty(uname):
+            uname = "Youd"
+        set pw = agtk_entry_get_text(rt_get(S_PASS1))
+        set has_pw = "false"
+        if !rt_str_empty(pw):
+            rt_set_password(pw)
+            has_pw = "true"
+        else:
+            rt_clear_password()
+        set prof: int32 = agtk_combo_get_active(rt_get(S_PROF))
+        set pstr = "0"
+        if prof == 1: pstr = "1"
+        else if prof == 2: pstr = "2"
+        else if prof == 3: pstr = "3"
+        set json = "{\"user\": \"" + uname + "\", \"usage\": " + pstr + ", \"has_password\": " + has_pw + ", \"written_in\": \"AERO\"}\n"
+        rt_write_file(rt_home_path(".config/aero-os/profile.json"), json)
+        agtk_label_set_text(lg, "✓ Hesap ve şifre güvenliği ayarlandı (" + uname + ").")
+        rt_set(S_INST_ST, 1 as uint64)
+        return 1
+
+    if phase == 1:
+        agtk_progress_set(pb, 50, "50% — Frutiger Aero 2000'ler Cam Tema ve Animasyonlar...")
+        set anim: int32 = agtk_check_get(rt_get(S_CHK_ANIM))
+        rt_set_animations(anim)
+        set wp = rt_get_wallpaper(rt_get(S_WP_IDX) as int32)
+        if rt_file_exists(wp):
+            set conf = "[*]\nwallpaper_mode=crop\nwallpaper=" + wp + "\nwallpaper_common=1\ndesktop_bg=#0a3b66\ndesktop_fg=#ffffff\ndesktop_shadow=#000000\ndesktop_font=Noto Sans Bold 10\nshow_wm_menu=0\n"
+            rt_write_file(rt_home_path(".config/pcmanfm/default/desktop-items-0.conf"), conf)
+            rt_spawn_cmd("feh --bg-fill '" + wp + "'")
+            rt_spawn_cmd("pcmanfm --set-wallpaper='" + wp + "' --wallpaper-mode=crop")
+        agtk_label_set_text(lg, "✓ Cam pencere teması, animasyonlar ve HD duvar kağıdı uygulandı.")
+        rt_set(S_INST_ST, 2 as uint64)
+        return 1
+
+    if phase == 2:
+        agtk_progress_set(pb, 80, "80% — Seçilen Açık Kaynak Yazılım Kısayolları Oluşturuluyor...")
+        if agtk_check_get(rt_get(S_CHK_LO)) != 0:
+            write_desktop_shortcut("LibreOffice.desktop", "LibreOffice", "libreoffice --writer", "libreoffice-writer")
+        if agtk_check_get(rt_get(S_CHK_DEV)) != 0:
+            write_desktop_shortcut("Geany.desktop", "Geany IDE", "geany", "geany")
+        if agtk_check_get(rt_get(S_CHK_GFX)) != 0:
+            write_desktop_shortcut("GIMP.desktop", "GIMP", "gimp", "gimp")
+        agtk_label_set_text(lg, "✓ LibreOffice, Geany IDE, Git/GCC/GDB/CMake ve GIMP masaüstüne eklendi.")
+        rt_set(S_INST_ST, 3 as uint64)
+        return 1
+
+    agtk_progress_set(pb, 100, "100% — AERO-OS HD Kurulumu Tamamlandı!")
+    agtk_label_set_text(lg, "✓ Tüm ayarlar kaydedildi! AERO-OS HD masaüstüne geçmeye hazırsın.")
+    agtk_button_set_label(rt_get(S_NEXT_BTN), "AERO-OS'u Başlat! →")
+    agtk_set_sensitive(rt_get(S_NEXT_BTN), 1)
+    rt_set(S_INST_ST, 4 as uint64)
+    return 0
+
+fn on_back_click(tag: int64):
+    set st: int32 = rt_get(S_STEP) as int32
+    if st > 0 && st < 4:
+        rt_set(S_STEP, (st - 1) as uint64)
+        update_step_ui()
+
+fn on_next_click(tag: int64):
+    set st: int32 = rt_get(S_STEP) as int32
+    if st == 1:
+        set p1 = agtk_entry_get_text(rt_get(S_PASS1))
+        set p2 = agtk_entry_get_text(rt_get(S_PASS2))
+        if p1 != p2:
+            agtk_label_set_text(rt_get(S_PW_ERR), "Şifreler eşleşmiyor! İki kutuya da aynı şifreyi yaz.")
+            return
+        agtk_label_set_text(rt_get(S_PW_ERR), "")
+    if st < 3:
+        rt_set(S_STEP, (st + 1) as uint64)
+        update_step_ui()
+    else if st == 3:
+        rt_set(S_STEP, 4 as uint64)
+        rt_set(S_INST_ST, 0 as uint64)
+        update_step_ui()
+        agtk_timeout_ms(550, on_install_tick, 0)
+    else:
+        agtk_main_quit()
+
+fn main():
+    agtk_init()
+    set c1 = "window.wizard-win { background-image: linear-gradient(150deg, #0d5894 0%, #093560 52%, #051c36 100%); color: #ffffff; }\n"
+    set c2 = ".sidebar { background-color: rgba(4,20,40,0.58); border-right: 1px solid rgba(168,232,255,0.28); padding: 20px; }\n"
+    set c3 = ".title { font-size: 21px; font-weight: 800; color: #e8f9ff; } .sub { font-size: 13px; color: #b0e0fa; }\n"
+    set c4 = ".lbl { font-size: 13px; font-weight: 700; color: #ddf4ff; } .err { font-size: 12.5px; font-weight: 700; color: #ff9c9c; }\n"
+    set c5 = "entry { background-color: rgba(4,18,34,0.92); color: #ffffff; border: 1.5px solid #52c6ff; border-radius: 8px; padding: 8px 10px; }\n"
+    set c6 = "checkbutton { color: #e6f6ff; font-size: 13px; font-weight: 600; }\n"
+    set c7 = "button.go-btn { background-image: linear-gradient(to bottom, #7cf874 0%, #24be34 50%, #0e8222 52%, #1ca434 100%); border: 1px solid #d4ffda; border-radius: 10px; padding: 9px 22px; color: #ffffff; font-weight: 700; font-size: 14px; }\n"
+    set c8 = "button.nav-btn { background: rgba(255,255,255,0.12); border: 1px solid rgba(186,236,255,0.45); border-radius: 10px; padding: 9px 18px; color: #e6f6ff; font-weight: 600; }\n"
+    set c9 = "progressbar trough { background-color: rgba(4,20,40,0.75); border-radius: 8px; min-height: 22px; } progressbar progress { background-image: linear-gradient(to right, #38c2ff, #54f478); border-radius: 8px; min-height: 22px; }\n"
+    agtk_load_css(c1+c2+c3+c4+c5+c6+c7+c8+c9)
+
+    set wcnt: int32 = rt_scan_wallpapers("/usr/share/aero-os/wallpapers")
+    rt_set(S_WP_CNT, wcnt as uint64)
+    rt_set(S_WP_IDX, 0 as uint64)
+    rt_set(S_STEP, 0 as uint64)
+
+    set win = agtk_window_new("AERO-OS HD v2.0 — 5 Adımlı Kurulum Sihirbazı (Native .ar)", 780, 500)
+    rt_set(S_WIN, win)
+    agtk_add_class(win, "wizard-win")
+    agtk_window_center(win)
+    agtk_on_destroy_quit(win)
+
+    set root = agtk_box_new(0, 0)
+    agtk_container_add(win, root)
+
+    // Left Mascot Sidebar
+    set side = agtk_box_new(1, 14)
+    agtk_add_class(side, "sidebar")
+    agtk_set_size(side, 226, -1)
+    if rt_file_exists("/usr/share/aero-os/mascot.png"):
+        agtk_box_pack(side, agtk_image_load("/usr/share/aero-os/mascot.png", 168), 0, 0, 0)
+    set stxt = agtk_label_new("AERO-OS HD v2.0\n\n• 5 Adımlı Kurulum\n• Frutiger Aero 2000'ler Cam\n• Açık Kaynak Yazılım Paketi\n• Şifreli Oturum Ekranı\n• Native .ar + LLVM ELF")
+    agtk_label_wrap(stxt)
+    agtk_add_class(stxt, "sub")
+    agtk_box_pack(side, stxt, 0, 0, 0)
+    agtk_box_pack(root, side, 0, 0, 0)
+
+    // Right Main Wizard Pane
+    set main_col = agtk_box_new(1, 12)
+    agtk_set_margins(main_col, 22, 22, 18, 18)
+
+    set top_pb = agtk_progress_new()
+    rt_set(S_TOP_PB, top_pb)
+    agtk_box_pack(main_col, top_pb, 0, 0, 0)
+
+    set nb = agtk_notebook_new()
+    rt_set(S_NB, nb)
+
+    // === PAGE 0: Welcome & Region ===
+    set p0 = agtk_box_new(1, 12)
+    set h0 = agtk_label_new("AERO-OS HD'ye Hoş Geldin!")
+    agtk_label_align_left(h0); agtk_add_class(h0, "title")
+    set d0 = agtk_label_new("Bu 5 adımlı kurulum sihirbazı klavyeni, şifreni, açık kaynak yazılım paketlerini (LibreOffice, Geany, Git, GCC/GDB, GIMP) ve Frutiger Aero 2000'ler cam temanı ayarlayacak.")
+    agtk_label_align_left(d0); agtk_label_wrap(d0); agtk_add_class(d0, "sub")
+    set lkb = agtk_label_new("Klavye Düzeni:")
+    agtk_label_align_left(lkb); agtk_add_class(lkb, "lbl")
+    set kb = agtk_combo_new()
+    agtk_combo_add(kb, "Türkçe Q (TR-QWERTY)")
+    agtk_combo_add(kb, "İngilizce (US-QWERTY)")
+    agtk_combo_set_active(kb, 0)
+    rt_set(S_KB_COMBO, kb)
+    set ltz = agtk_label_new("Saat Dilimi:")
+    agtk_label_align_left(ltz); agtk_add_class(ltz, "lbl")
+    set tz = agtk_combo_new()
+    agtk_combo_add(tz, "Europe/Istanbul (UTC+3)")
+    agtk_combo_add(tz, "UTC (Evrensel Saat)")
+    agtk_combo_set_active(tz, 0)
+    rt_set(S_TZ_COMBO, tz)
+    agtk_box_pack(p0, h0, 0, 0, 0); agtk_box_pack(p0, d0, 0, 0, 0)
+    agtk_box_pack(p0, lkb, 0, 0, 0); agtk_box_pack(p0, kb, 0, 0, 0)
+    agtk_box_pack(p0, ltz, 0, 0, 0); agtk_box_pack(p0, tz, 0, 0, 0)
+    agtk_notebook_add(nb, p0)
+
+    // === PAGE 1: Account & Reboot Password ===
+    set p1 = agtk_box_new(1, 10)
+    set h1 = agtk_label_new("Kullanıcı Hesabı & Açılış Şifresi")
+    agtk_label_align_left(h1); agtk_add_class(h1, "title")
+    set d1 = agtk_label_new("Şifre koyarsan AERO-OS her yeniden başlatıldığında şifre giriş ekranı açılır. Şifresiz otomatik giriş için kutuları boş bırakabilirsin.")
+    agtk_label_align_left(d1); agtk_label_wrap(d1); agtk_add_class(d1, "sub")
+    set lu = agtk_label_new("Kullanıcı Adın:")
+    agtk_label_align_left(lu); agtk_add_class(lu, "lbl")
+    set eu = agtk_entry_new("Kullanıcı adı", 0)
+    agtk_entry_set_text(eu, "Youd")
+    rt_set(S_USER, eu)
+    set lp1 = agtk_label_new("Şifre (isteğe bağlı):")
+    agtk_label_align_left(lp1); agtk_add_class(lp1, "lbl")
+    set ep1 = agtk_entry_new("Yeniden başlatmada sorulacak şifre", 1)
+    rt_set(S_PASS1, ep1)
+    set lp2 = agtk_label_new("Şifre Tekrarı:")
+    agtk_label_align_left(lp2); agtk_add_class(lp2, "lbl")
+    set ep2 = agtk_entry_new("Şifreyi tekrar yaz", 1)
+    rt_set(S_PASS2, ep2)
+    set perr = agtk_label_new("")
+    agtk_label_align_left(perr); agtk_add_class(perr, "err")
+    rt_set(S_PW_ERR, perr)
+    agtk_box_pack(p1, h1, 0, 0, 0); agtk_box_pack(p1, d1, 0, 0, 0)
+    agtk_box_pack(p1, lu, 0, 0, 0); agtk_box_pack(p1, eu, 0, 0, 0)
+    agtk_box_pack(p1, lp1, 0, 0, 0); agtk_box_pack(p1, ep1, 0, 0, 0)
+    agtk_box_pack(p1, lp2, 0, 0, 0); agtk_box_pack(p1, ep2, 0, 0, 0)
+    agtk_box_pack(p1, perr, 0, 0, 0)
+    agtk_notebook_add(nb, p1)
+
+    // === PAGE 2: Usage Profile & Open-Source Software Selection ===
+    set p2 = agtk_box_new(1, 10)
+    set h2 = agtk_label_new("Kullanım Profili & Yazılım Araçları")
+    agtk_label_align_left(h2); agtk_add_class(h2, "title")
+    set d2 = agtk_label_new("Yazılım Geliştirme seçildiğinde LibreOffice ve açık kaynak yazılım geliştirme araçları masaüstüne otomatik eklenir.")
+    agtk_label_align_left(d2); agtk_label_wrap(d2); agtk_add_class(d2, "sub")
+    set prof = agtk_combo_new()
+    agtk_combo_add(prof, "Yazılım Geliştirme & Açık Kaynak Araçlar (Önerilen)")
+    agtk_combo_add(prof, "Ofis & İnternet (Firefox + LibreOffice)")
+    agtk_combo_add(prof, "Multimedya & Tasarım (Audacious + GIMP)")
+    agtk_combo_add(prof, "Tam Kurulum (Tüm Uygulamalar)")
+    agtk_combo_set_active(prof, 0)
+    agtk_on_changed(prof, on_profile_changed, 0)
+    rt_set(S_PROF, prof)
+    set chk_lo = agtk_check_new("LibreOffice Ofis Paketi (Writer, Calc, Impress)", 1)
+    set chk_dev = agtk_check_new("Açık Kaynak Yazılım Araçları (Geany IDE, Git, GCC/G++, GDB, Make, CMake, htop)", 1)
+    set chk_gfx = agtk_check_new("Tasarım & Yardımcı Araçlar (GIMP, Mousepad, Galculator)", 1)
+    rt_set(S_CHK_LO, chk_lo); rt_set(S_CHK_DEV, chk_dev); rt_set(S_CHK_GFX, chk_gfx)
+    agtk_box_pack(p2, h2, 0, 0, 0); agtk_box_pack(p2, d2, 0, 0, 0)
+    agtk_box_pack(p2, prof, 0, 0, 0)
+    agtk_box_pack(p2, chk_lo, 0, 0, 0); agtk_box_pack(p2, chk_dev, 0, 0, 0); agtk_box_pack(p2, chk_gfx, 0, 0, 0)
+    agtk_notebook_add(nb, p2)
+
+    // === PAGE 3: Frutiger Aero 2000s Glass Theme & Wallpaper Picker ===
+    set p3 = agtk_box_new(1, 10)
+    set h3 = agtk_label_new("Frutiger Aero 2000'ler Cam Tema & Animasyon")
+    agtk_label_align_left(h3); agtk_add_class(h3, "title")
+    set chk_anim = agtk_check_new("Pencere Açma / Kapama Animasyonları & Cam Saydamlığı (Picom)", 1)
+    rt_set(S_CHK_ANIM, chk_anim)
+    set wp_img = agtk_image_load_rect(rt_get_wallpaper(0), 340, 180)
+    rt_set(S_WP_IMG, wp_img)
+    set wp_lbl = agtk_label_new("Seçili Duvar Kağıdı: wp0.jpg")
+    agtk_add_class(wp_lbl, "sub")
+    rt_set(S_WP_LBL, wp_lbl)
+    set wprow = agtk_box_new(0, 10)
+    set bp = agtk_button_new_label("◀ Önceki Duvar Kağıdı")
+    agtk_add_class(bp, "nav-btn")
+    agtk_on_clicked(bp, on_wp_prev, 0)
+    set bn = agtk_button_new_label("Sonraki Duvar Kağıdı ▶")
+    agtk_add_class(bn, "nav-btn")
+    agtk_on_clicked(bn, on_wp_next, 0)
+    agtk_box_pack(wprow, bp, 1, 1, 0); agtk_box_pack(wprow, bn, 1, 1, 0)
+    agtk_box_pack(p3, h3, 0, 0, 0); agtk_box_pack(p3, chk_anim, 0, 0, 0)
+    agtk_box_pack(p3, wp_img, 0, 0, 0); agtk_box_pack(p3, wp_lbl, 0, 0, 0); agtk_box_pack(p3, wprow, 0, 0, 0)
+    agtk_notebook_add(nb, p3)
+
+    // === PAGE 4: Live Animated Setup Progress ===
+    set p4 = agtk_box_new(1, 16)
+    set h4 = agtk_label_new("AERO-OS HD Hazırlanıyor...")
+    agtk_label_align_left(h4); agtk_add_class(h4, "title")
+    set ipb = agtk_progress_new()
+    rt_set(S_INST_PB, ipb)
+    set ilog = agtk_label_new("Kurulum başlatılıyor...")
+    agtk_label_align_left(ilog); agtk_label_wrap(ilog); agtk_add_class(ilog, "sub")
+    rt_set(S_INST_LOG, ilog)
+    agtk_box_pack(p4, h4, 0, 0, 0); agtk_box_pack(p4, ipb, 0, 0, 0); agtk_box_pack(p4, ilog, 0, 0, 0)
+    agtk_notebook_add(nb, p4)
+
+    agtk_box_pack(main_col, nb, 1, 1, 0)
+
+    // Bottom Navigation Row
+    set nav = agtk_box_new(0, 12)
+    set b_back = agtk_button_new_label("← Geri")
+    rt_set(S_BACK_BTN, b_back)
+    agtk_add_class(b_back, "nav-btn")
+    agtk_on_clicked(b_back, on_back_click, 0)
+    set b_next = agtk_button_new_label("İleri →")
+    rt_set(S_NEXT_BTN, b_next)
+    agtk_add_class(b_next, "go-btn")
+    agtk_on_clicked(b_next, on_next_click, 0)
+    agtk_box_pack(nav, b_back, 0, 0, 0)
+    agtk_box_pack(nav, agtk_box_new(0, 0), 1, 1, 0)
+    agtk_box_pack(nav, b_next, 0, 0, 0)
+    agtk_box_pack(main_col, nav, 0, 0, 0)
+
+    agtk_box_pack(root, main_col, 1, 1, 0)
+
+    update_step_ui()
+    rt_set(S_FADE, 15 as uint64)
+    agtk_window_opacity(win, 15)
+    agtk_window_show_all(win)
+    agtk_timeout_ms(20, on_fade_in, 0)
+    agtk_main()
