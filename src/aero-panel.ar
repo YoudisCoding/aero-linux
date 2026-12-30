@@ -447,7 +447,7 @@ fn on_wp_btn(tag: int64):
     next_wallpaper()
 
 fn on_net_btn(tag: int64):
-    rt_spawn_cmd("xfce4-terminal -H -e \"sh -c 'ip -br a; echo; ping -c 3 1.1.1.1'\"")
+    rt_spawn_cmd("xfce4-terminal -e \"sh -c 'if command -v nmtui >/dev/null 2>&1; then doas nmtui; else ip -br a; echo; ping -c 3 1.1.1.1; read _x; fi'\"")
 
 fn on_km_btn(tag: int64):
     set is_us: int32 = rt_get(S_KEYMAP_US) as int32

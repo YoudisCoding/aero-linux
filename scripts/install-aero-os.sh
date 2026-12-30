@@ -1,6 +1,6 @@
 #!/bin/sh
 # ============================================================================
-# AERO-OS HD v3.0 — Tek Adimda Guvenli Kurulum Sihirbazi (Live ISO Installer)
+# AERO-OS HD v3.0 — Tek Adimda Guvenli Kurulum (Wi-Fi + USB Tethering + Ethernet!)
 # Kullanim: Live ISO acildiginda 'root' ile giris yapin ve calistirin:
 #     sh /media/cdrom/aero/install-aero-os.sh
 # ============================================================================
@@ -11,6 +11,7 @@ ASSET_DIR="$(cd "$(dirname "$0")" && pwd)"
 clear
 echo "=================================================================="
 echo "  AERO-OS HD v3.0 — Frutiger Aero Native (.ar + LLVM) Kurulumu"
+echo "  Wi-Fi, Telefon USB Internet Paylasimi ve Ethernet destekli!"
 echo "=================================================================="
 echo ""
 echo "Mevcut diskler:"
@@ -40,13 +41,77 @@ if [ "$CONFIRM" != "EVET" ]; then
     exit 0
 fi
 
-# 1. Networking (auto-DHCP on eth0/enp*)
-echo "[1/6] Ag baglantisi hazirlaniyor..."
+# ============================================================================
+# 1. Networking: Auto-detect Ethernet OR USB Phone Tethering OR Live Wi-Fi!
+# ============================================================================
+echo "[1/6] Ag baglantisi hazirlaniyor (Wi-Fi / USB Tethering / Ethernet)..."
 ip link set lo up 2>/dev/null || true
-NIC=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(eth|en)' | head -n 1)
-if [ -n "$NIC" ]; then
+
+# Load common Wi-Fi & USB tethering kernel drivers from modloop-lts
+for mod in iwlwifi rtw88_pci rtw89_pci ath10k_pci ath11k_pci mt7921e brcmfmac rndis_host cdc_ether ipheth; do
+    modprobe "$mod" 2>/dev/null || true
+done
+sleep 1
+
+# Install offline Wi-Fi tools directly from the ISO (no internet needed yet!)
+apk add --no-network --allow-untrusted /media/cdrom/apks/x86_64/iw-*.apk /media/cdrom/apks/x86_64/wpa_supplicant-*.apk 2>/dev/null || \
+    apk add --repositories-file /dev/null --allow-untrusted iw wpa_supplicant 2>/dev/null || true
+
+ONLINE=0
+SAVED_SSID=""
+SAVED_PSK=""
+
+# Try wired Ethernet or USB phone tethering first (eth*, en*, usb*)
+for NIC in $(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(eth|en|usb)'); do
     ip link set "$NIC" up 2>/dev/null || true
-    udhcpc -i "$NIC" -q -t 10 || true
+    udhcpc -i "$NIC" -q -t 6 -n 2>/dev/null || true
+    if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
+        echo "  -> Baglandi ($NIC)!"
+        ONLINE=1
+        break
+    fi
+done
+
+# If no wired/USB internet, launch interactive Wi-Fi scanner & connector!
+if [ "$ONLINE" -eq 0 ]; then
+    WIFI_IF=$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(wl|wlan)' | head -n 1)
+    if [ -n "$WIFI_IF" ]; then
+        echo ""
+        echo "Ethernet bulunamadi — Wi-Fi arayuzu algilandi: $WIFI_IF"
+        ip link set "$WIFI_IF" up 2>/dev/null || true
+        sleep 1
+        echo "Yakinlardaki Wi-Fi aglari taraniyor..."
+        iw dev "$WIFI_IF" scan 2>/dev/null | grep -E '^\s*SSID:' | sed 's/^\s*SSID: /  * /' | sort -u | head -n 15 || true
+        echo ""
+        while [ "$ONLINE" -eq 0 ]; do
+            printf "Wi-Fi Ag Adi (SSID): "
+            read SAVED_SSID
+            printf "Wi-Fi Sifresi: "
+            read SAVED_PSK
+            mkdir -p /etc/wpa_supplicant
+            wpa_passphrase "$SAVED_SSID" "$SAVED_PSK" > /etc/wpa_supplicant/wpa_supplicant.conf
+            pkill wpa_supplicant 2>/dev/null || true
+            wpa_supplicant -B -i "$WIFI_IF" -c /etc/wpa_supplicant/wpa_supplicant.conf
+            echo "Wi-Fi baglantisi kuruluyor..."
+            sleep 4
+            udhcpc -i "$WIFI_IF" -q -t 10 || true
+            if ping -c 1 -W 4 1.1.1.1 >/dev/null 2>&1; then
+                echo "  -> Wi-Fi baglandi: $SAVED_SSID!"
+                ONLINE=1
+            else
+                echo "Baglanamadi! Sifreyi kontrol edip tekrar deneyin (veya telefon USB tethering baglayin)."
+            fi
+        done
+    else
+        echo ""
+        echo "UYARI: Wi-Fi karti veya Ethernet algilanamadi!"
+        echo "Cozum: Telefonunuzu USB kablosuyla takip 'USB Internet Paylasimi'ni acin ve ENTER'a basin."
+        read _WAIT_NET
+        for NIC in $(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(eth|en|usb)'); do
+            ip link set "$NIC" up 2>/dev/null || true
+            udhcpc -i "$NIC" -q -t 8 || true
+        done
+    fi
 fi
 
 cat > /etc/apk/repositories << 'EOF'
@@ -87,6 +152,13 @@ mount --bind /dev /mnt/target/dev
 cp /etc/resolv.conf /mnt/target/etc/resolv.conf
 cp /etc/apk/repositories /mnt/target/etc/apk/repositories
 
+# Preserve live Wi-Fi credentials so installed system auto-connects on reboot!
+if [ -f /etc/wpa_supplicant/wpa_supplicant.conf ]; then
+    mkdir -p /mnt/target/etc/wpa_supplicant
+    cp /etc/wpa_supplicant/wpa_supplicant.conf /mnt/target/etc/wpa_supplicant/wpa_supplicant.conf
+    chmod 600 /mnt/target/etc/wpa_supplicant/wpa_supplicant.conf
+fi
+
 # 3. Copy AERO-OS HD v3.0 assets (.ar sources, LLVM .o objects, 3D icons, 10 HD wallpapers, boot splash)
 echo "[3/6] AERO-OS HD v3.0 dosyalari, 3D ikonlar ve 10 HD duvar kagidi kopyalaniyor..."
 mkdir -p /mnt/target/usr/src/aero-os /mnt/target/usr/share/aero-os/icons /mnt/target/usr/share/aero-os/wallpapers /mnt/target/etc/aero-os /mnt/target/usr/local/sbin
@@ -100,13 +172,16 @@ cp "$ASSET_DIR"/aero-boot.png /mnt/target/boot/aero-boot.png 2>/dev/null || true
 cp "$ASSET_DIR"/aero /mnt/target/usr/local/bin/aero
 chmod 755 /mnt/target/usr/local/bin/aero
 
-# 4. Chroot: Install packages, link 7 native .ar ELF apps, apply Frutiger 2000s Glass Theme & Hardening!
-echo "[4/6] Firefox, LibreOffice, Geany, GIMP, Xorg, GTK3, Picom ve nftables kuruluyor..."
+# 4. Chroot: Install packages (incl. Wi-Fi firmware + NetworkManager!), link 7 native .ar ELF apps, apply Theme & Hardening!
+echo "[4/6] Firefox, LibreOffice, Geany, GIMP, Wi-Fi Firmware, NetworkManager, Xorg, GTK3 ve nftables kuruluyor..."
 chroot /mnt/target /bin/sh << 'CHROOT_EOF'
 set -e
 apk update
 apk add --no-cache \
     bash doas shadow util-linux-login eudev dbus dbus-x11 nftables \
+    networkmanager networkmanager-wifi networkmanager-tui wpa_supplicant iw \
+    linux-firmware-iwlwifi linux-firmware-rtw88 linux-firmware-rtw89 \
+    linux-firmware-ath10k linux-firmware-ath11k linux-firmware-mediatek linux-firmware-rtl_nic \
     xorg-server xf86-video-vmware xf86-video-vesa xf86-video-fbdev xf86-video-intel xf86-video-amdgpu \
     xf86-input-libinput xinit xrandr setxkbmap mesa-dri-gallium mesa-gl \
     openbox picom pcmanfm feh xfce4-terminal \
@@ -131,26 +206,24 @@ for app in aero-av aero-panel aero-login aero-wizard aero-bios aero-studio aero-
 done
 ln -sf /usr/bin/aero-bsod /usr/local/bin/aero-bsod
 
-# Networking & services
-cat > /etc/network/interfaces << 'NETEOF'
-auto lo
-iface lo inet loopback
-auto eth0
-iface eth0 inet dhcp
-NETEOF
+# Enable NetworkManager + wpa_supplicant for automatic Wi-Fi, USB tethering & Ethernet!
 grep -q 'aero-os' /etc/hosts 2>/dev/null || echo '127.0.0.1 aero-os' >> /etc/hosts
-
 rc-update add devfs sysinit 2>/dev/null || true
 rc-update add udev sysinit 2>/dev/null || true
 rc-update add udev-trigger sysinit 2>/dev/null || true
-rc-update add networking boot 2>/dev/null || true
 rc-update add nftables boot 2>/dev/null || true
 rc-update add dbus default 2>/dev/null || true
+rc-update add wpa_supplicant default 2>/dev/null || true
+rc-update add networkmanager default 2>/dev/null || true
+rc-update del networking boot 2>/dev/null || true
 
-# Create desktop user 'aero' (default password 'aero', changed in Setup Wizard!)
+# Create desktop user 'aero'
 adduser -D -s /bin/bash aero
 echo "aero:aero" | chpasswd
-for grp in wheel video audio input; do addgroup aero "$grp" 2>/dev/null || true; done
+for grp in wheel video audio input plugdev netdev; do
+    addgroup "$grp" 2>/dev/null || true
+    addgroup aero "$grp" 2>/dev/null || true
+done
 sed -i 's|^tty1::respawn:.*|tty1::respawn:/bin/login -f aero|' /etc/inittab
 sed -i '/^tty[2-6]::/d' /etc/inittab
 passwd -l root 2>/dev/null || true
@@ -176,11 +249,12 @@ esac
 HLP
 chown root:root /usr/local/sbin/aero-sys-helper && chmod 755 /usr/local/sbin/aero-sys-helper
 
-mkdir -p /etc/doas.d /etc/X11/xorg.conf.d /etc/sysctl.d
+mkdir -p /etc/doas.d /etc/X11/xorg.conf.d /etc/sysctl.d /etc/NetworkManager/system-connections
 cat > /etc/doas.d/doas.conf << 'DOASEOF'
 permit nopass aero as root cmd /sbin/reboot
 permit nopass aero as root cmd /sbin/poweroff
 permit nopass aero as root cmd /usr/local/sbin/aero-sys-helper
+permit nopass aero as root cmd /usr/bin/nmtui
 permit persist :wheel
 DOASEOF
 chmod 600 /etc/doas.d/doas.conf
@@ -225,7 +299,7 @@ table inet aero_fw {
 NFTEOF
 chmod 600 /etc/nftables.nft
 
-# Frutiger Aero 2000s Glass Openbox Theme + GTK3/GTK2 Glass CSS + Picom Animations
+# Frutiger Aero 2000s Glass Openbox Theme + GTK3 Glass CSS + Picom Animations
 mkdir -p /usr/share/themes/FrutigerAeroGlass/openbox-3 \
     /home/aero/Desktop /home/aero/Downloads \
     /home/aero/.config/openbox /home/aero/.config/pcmanfm/default \
@@ -343,7 +417,7 @@ BPEOF
 cat > /home/aero/.xinitrc << 'XEOF'
 #!/bin/sh
 setxkbmap tr
-xrandr --output Virtual1 --mode 1280x800 2>/dev/null || xrandr -s 1280x800 2>/dev/null || true
+xrandr --output Virtual1 --mode 1280x800 2>/dev/null || true
 eval $(dbus-launch --sh-syntax)
 pulseaudio --start 2>/dev/null || true
 WP=$(ls /usr/share/aero-os/wallpapers/*.jpg | shuf -n 1)
@@ -373,79 +447,34 @@ exec /usr/bin/aero-panel
 XEOF
 chmod +x /home/aero/.xinitrc
 
-# Desktop shortcuts
-cat > /home/aero/Desktop/Firefox.desktop << 'E'
+for pair in \
+    "Firefox.desktop|Mozilla Firefox|firefox|firefox" \
+    "DosyaGezgini.desktop|Dosya Gezgini|pcmanfm|/usr/share/aero-os/icons/folder.png" \
+    "KomutIstemi.desktop|Komut İstemi|xfce4-terminal|/usr/share/aero-os/icons/terminal.png" \
+    "MP3Calar.desktop|MP3 Çalar|audacious|/usr/share/aero-os/icons/music.png" \
+    "AEROStudio.desktop|AERO Studio|/usr/bin/aero-studio|/usr/share/aero-os/icons/studio.png" \
+    "AEROAntivirus.desktop|AERO Antivirüs|/usr/bin/aero-av|/usr/share/aero-os/icons/shield.png" \
+    "LibreOffice.desktop|LibreOffice|libreoffice --writer|libreoffice-writer" \
+    "Geany.desktop|Geany IDE|geany|geany"; do
+    FN=$(echo "$pair" | cut -d'|' -f1)
+    NM=$(echo "$pair" | cut -d'|' -f2)
+    EX=$(echo "$pair" | cut -d'|' -f3)
+    IC=$(echo "$pair" | cut -d'|' -f4)
+    cat > "/home/aero/Desktop/$FN" << DEOF
 [Desktop Entry]
 Type=Application
-Name=Mozilla Firefox
-Exec=firefox
-Icon=firefox
+Name=$NM
+Exec=$EX
+Icon=$IC
 Terminal=false
-E
-cat > /home/aero/Desktop/DosyaGezgini.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=Dosya Gezgini
-Exec=pcmanfm
-Icon=/usr/share/aero-os/icons/folder.png
-Terminal=false
-E
-cat > /home/aero/Desktop/KomutIstemi.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=Komut İstemi
-Exec=xfce4-terminal
-Icon=/usr/share/aero-os/icons/terminal.png
-Terminal=false
-E
-cat > /home/aero/Desktop/MP3Calar.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=MP3 Çalar
-Exec=audacious
-Icon=/usr/share/aero-os/icons/music.png
-Terminal=false
-E
-cat > /home/aero/Desktop/AEROStudio.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=AERO Studio
-Exec=/usr/bin/aero-studio
-Icon=/usr/share/aero-os/icons/studio.png
-Terminal=false
-E
-cat > /home/aero/Desktop/AEROAntivirus.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=AERO Antivirüs
-Exec=/usr/bin/aero-av
-Icon=/usr/share/aero-os/icons/shield.png
-Terminal=false
-E
-cat > /home/aero/Desktop/LibreOffice.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=LibreOffice
-Exec=libreoffice --writer
-Icon=libreoffice-writer
-Terminal=false
-E
-cat > /home/aero/Desktop/Geany.desktop << 'E'
-[Desktop Entry]
-Type=Application
-Name=Geany IDE
-Exec=geany
-Icon=geany
-Terminal=false
-E
+DEOF
+done
 chmod +x /home/aero/Desktop/*.desktop
 chown -R aero:aero /home/aero
 
-# SHA-256 Integrity Manifest
 sha256sum /usr/bin/aero-av /usr/bin/aero-panel /usr/bin/aero-login /usr/bin/aero-wizard /usr/bin/aero-bios /usr/bin/aero-studio /usr/bin/aero-bsod /usr/local/sbin/aero-sys-helper > /etc/aero-os/integrity.sha256
 chmod 644 /etc/aero-os/integrity.sha256
 
-# Graphical Frutiger Aero Boot Menu in /boot/extlinux.conf
 if [ -f /boot/extlinux.conf ]; then
     BASE_APPEND=$(grep -m1 'APPEND ' /boot/extlinux.conf | sed 's/^[[:space:]]*APPEND[[:space:]]*//' | sed 's/ aero_mode=[^ ]*//g')
     cat > /boot/extlinux.conf << BOOTEOF
@@ -481,6 +510,32 @@ BOOTEOF
 fi
 CHROOT_EOF
 
+# Also save NetworkManager Wi-Fi connection profile so laptop auto-connects on reboot!
+if [ -n "$SAVED_SSID" ]; then
+    mkdir -p /mnt/target/etc/NetworkManager/system-connections
+    cat > "/mnt/target/etc/NetworkManager/system-connections/aero-wifi.nmconnection" << NMEOF
+[connection]
+id=aero-wifi
+type=wifi
+autoconnect=true
+
+[wifi]
+mode=infrastructure
+ssid=$SAVED_SSID
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=$SAVED_PSK
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+NMEOF
+    chmod 600 "/mnt/target/etc/NetworkManager/system-connections/aero-wifi.nmconnection"
+fi
+
 echo "[5/6] Diskler senkronize ediliyor..."
 sync
 umount /mnt/target/dev /mnt/target/sys /mnt/target/proc 2>/dev/null || true
@@ -489,7 +544,7 @@ umount /mnt/target 2>/dev/null || true
 
 echo "=================================================================="
 echo "  [6/6] AERO-OS HD v3.0 KURULUMU BASARIYLA TAMAMLANDI!"
-echo "  Simdi USB/ISO'yu cikarin ve yeniden baslatmak icin ENTER'a basin."
+echo "  Wi-Fi ayarlariniz kaydedildi. USB/ISO'yu cikarin ve ENTER'a basin."
 echo "=================================================================="
 read _DUMMY
 reboot
